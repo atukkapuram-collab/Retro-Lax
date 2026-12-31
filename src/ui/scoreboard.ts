@@ -42,11 +42,12 @@ export function drawScoreboard(r: Renderer, m: Match): void {
   drawText(ctx, String(m.score.AWAY), 228, 4, PALETTE.TEXT, { scale: 3, align: 'center' });
   drawText(ctx, TEAM_NAMES.AWAY, 249, 7, PALETTE.TEXT, { scale: 2 });
 
-  // Ball marker: who has possession.
-  r.rect(m.possession === 'HOME' ? 4 : 243, 10, 4, 4, PALETTE.BALL);
+  // Ball marker: who has possession. Nobody does during a faceoff, a break or the final screen.
+  if (m.state !== 'FACEOFF' && m.state !== 'BREAK' && m.state !== 'FINAL') r.rect(m.possession === 'HOME' ? 4 : 243, 10, 4, 4, PALETTE.BALL);
 
-  drawText(ctx, `Q${m.quarter}`, GAME_CLOCK_CX, 2, PALETTE.HIGHLIGHT, { align: 'center' });
-  drawText(ctx, formatClock(m.clock), GAME_CLOCK_CX, 10, PALETTE.TEXT, { scale: 2, align: 'center' });
+  // Overtime has no clock.
+  drawText(ctx, m.state === 'FINAL' ? 'FINAL' : m.overtime ? 'TIED' : `Q${m.quarter}`, GAME_CLOCK_CX, 2, PALETTE.HIGHLIGHT, { align: 'center' });
+  drawText(ctx, m.overtime ? 'OT' : formatClock(m.clock), GAME_CLOCK_CX, 10, PALETTE.TEXT, { scale: 2, align: 'center' });
 
   // The shot clock only means something on your possession.
   const ours = m.state === 'LIVE' || m.lastResult === 'SHOT CLOCK' && m.state === 'RESULT';

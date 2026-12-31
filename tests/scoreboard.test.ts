@@ -32,20 +32,6 @@ describe('game clock', () => {
     m.step(DT, DT);
     expect(m.clock).toBe(before);
   });
-
-  it('moves to the next quarter, then stops at 0:00 in the last one', () => {
-    const m = new Match(1);
-    m.clock = 0.01;
-    m.step(DT, DT);
-    expect(m.quarter).toBe(2);
-    expect(m.clock).toBe(CLOCK.QUARTER_SECONDS);
-    m.quarter = CLOCK.QUARTERS;
-    m.clock = 0.01;
-    m.step(DT, DT);
-    m.step(DT, DT);
-    expect(m.quarter).toBe(CLOCK.QUARTERS);
-    expect(m.clock).toBe(0);
-  });
 });
 
 describe('score and possession', () => {

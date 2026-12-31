@@ -111,8 +111,8 @@ Each dodge has a 1 s cooldown. A successful dodge shows a quick "juke" text pop 
 ### 2.8 Faceoffs
 
 - Happen at the start of each quarter and after every goal.
-- **Timing minigame**: the ref's whistle sounds after a random delay (0.5–2 s). The player taps as soon as they hear or see it. Their reaction time is compared to the CPU's, modified by both faceoff specialists' Faceoff ratings.
-- Win = your possession starts at midfield. Loss = the CPU gets the ball (see 3.4).
+- **Timing minigame**: "SET..." shows, then "GO!" after a random delay (0.5–2 s), with a whistle once there is sound. The player taps anywhere as soon as they see it. Their reaction time is compared to the CPU's, modified by both faceoff specialists' Faceoff ratings.
+- Win = your possession starts out top. Loss = the CPU gets the ball (see 3.4).
 - Tapping early is a violation and the opponent gets the ball.
 
 ### 2.9 Defense (CPU possessions)
@@ -136,10 +136,10 @@ Rules are simplified men's field lacrosse: 10 players a side in real life, reduc
 | Setting | Default | Options |
 | --- | --- | --- |
 | Quarters | 4 | 4 |
-| Quarter length (game clock) | 3 min | 2, 3 or 5 min |
+| Quarter length (game clock) | 2:15, so a game takes about 5 real minutes | To be decided |
 | Real-time speed | Game clock runs 1.5× real time during live play | Fixed |
 | Shot clock | 30 s | On / off |
-| Overtime | Sudden-death, 2 min periods, repeated until a goal | Fixed |
+| Overtime | Sudden death with no game clock: faceoff, then the next goal wins | Fixed |
 | Ties in the regular season | Not allowed (overtime always) | Fixed |
 
 ### 3.2 Possession flow (player offense)

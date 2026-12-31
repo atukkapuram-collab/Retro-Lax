@@ -7,6 +7,7 @@ import type { FacePoint } from '../match/entities';
 import { passPull01 } from '../match/passing';
 import type { CpuOutcome, Match, ShotResult } from '../match/match';
 import { faceToInset, INSET_FRAME_H, INSET_FRAME_W, INSET_PANEL, INSET_TOP } from './inset';
+import { drawGameScreen } from './gameScreens';
 import { drawText, textWidth } from './pixelFont';
 import { drawScoreboard, SCOREBOARD_H } from './scoreboard';
 
@@ -51,6 +52,7 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
   else if (o.shootPrompt) drawGoalGhost(r, o.shootPrompt);
 
   if (m.cpu) drawCpuAttack(r, m, o.touch);
+  drawGameScreen(r, m, o.touch);
 
   // Joystick.
   if (o.joystick) {
@@ -72,7 +74,7 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
 
   // Hints.
   // Top left under the scoreboard, clear of the teammates and the thumbs. Hidden while the goal view is up.
-  if (o.hints && !pv && !flight && !result && !o.shootPrompt && !m.cpu) {
+  if (o.hints && !pv && !flight && !result && !o.shootPrompt && !m.tapsThrough) {
     const y0 = SCOREBOARD_H + 3;
     const boxW = Math.max(...o.hints.map((h) => textWidth(h))) + 8;
     r.rect(0, y0 - 3, boxW, o.hints.length * 8 + 4, 'rgba(0,0,0,0.45)');
@@ -85,7 +87,7 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
     r.rect(0, 0, W, H, 'rgba(0,0,0,0.6)');
     drawText(ctx, 'PAUSED', W / 2, 72, PALETTE.TEXT, { scale: 3, align: 'center' });
     drawText(ctx, 'TAP, ESC OR P TO RESUME', W / 2, 97, PALETTE.TEXT, { align: 'center' });
-    drawText(ctx, 'R = RESET PLAY   ` = DEBUG', W / 2, 109, PALETTE.NEUTRAL, { align: 'center' });
+    drawText(ctx, 'R = NEW GAME   ` = DEBUG', W / 2, 109, PALETTE.NEUTRAL, { align: 'center' });
   }
 }
 

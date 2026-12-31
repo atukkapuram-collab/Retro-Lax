@@ -32,7 +32,10 @@ function matchAfter(kind: string, u: number, h: number): Match {
   for (let seed = 1; seed < 200; seed++) {
     const m = new Match(seed);
     shoot(m, u, h);
-    if (m.lastResult === kind) return m;
+    if (m.lastResult !== kind) continue;
+    if (kind === 'GOAL') return m;
+    run(m, 3, () => m.state === 'CPU');
+    if (m.cpu?.outcome !== 'GOAL') return m;
   }
   throw new Error(`never got ${kind}`);
 }
@@ -89,10 +92,7 @@ describe('3v3', () => {
 });
 
 describe('possession', () => {
-  it.each([
-    ['GOAL', 0.8, 0.8],
-    ['SAVE', 0.1, 0.5],
-  ])('after a %s, Team B attacks and then you get the ball back', (kind, u, h) => {
+  it.each([['SAVE', 0.1, 0.5]])('after a %s, Team B attacks and then you get the ball back', (kind, u, h) => {
     const m = matchAfter(kind, u, h);
     expect(m.possession).toBe('AWAY');
     run(m, 3, () => m.state === 'CPU');
@@ -123,7 +123,7 @@ describe('possession', () => {
   });
 
   it('Team B uses up a sensible chunk of game clock', () => {
-    const m = matchAfter('GOAL', 0.8, 0.8);
+    const m = matchAfter('SAVE', 0.1, 0.5);
     run(m, 3, () => m.state === 'CPU');
     const before = m.clock;
     run(m, 6, () => m.state === 'CPU_RESULT');
@@ -132,7 +132,7 @@ describe('possession', () => {
   });
 
   it('tapping goes one action at a time, then past the result to your ball', () => {
-    const m = matchAfter('GOAL', 0.8, 0.8);
+    const m = matchAfter('SAVE', 0.1, 0.5);
     run(m, 3, () => m.state === 'CPU');
     const { steps, outcome } = m.cpu!;
     const clock = m.clock;
@@ -153,7 +153,7 @@ describe('possession', () => {
   });
 
   it('tapping through never throws a pass, and sliding passes work right after', () => {
-    const m = matchAfter('GOAL', 0.8, 0.8);
+    const m = matchAfter('SAVE', 0.1, 0.5);
     run(m, 3, () => m.state === 'CPU');
     const controls = new Controls();
     const queue: PointerEvt[] = [];
@@ -235,10 +235,11 @@ describe('shot clock', () => {
     expect(m.ball.state).toBe('DEAD');
   });
 
-  it('survives a whole idle game', () => {
+  it('a whole idle game ends in a loss', () => {
     const m = new Match(7);
-    run(m, 400);
-    expect(m.quarter).toBe(CLOCK.QUARTERS);
-    expect(m.score.AWAY).toBeGreaterThan(0);
+    m.newGame();
+    run(m, 900, () => m.state === 'FINAL');
+    expect(m.state).toBe('FINAL');
+    expect(m.score.AWAY).toBeGreaterThan(m.score.HOME);
   });
 });

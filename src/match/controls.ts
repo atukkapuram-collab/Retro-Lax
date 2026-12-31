@@ -139,8 +139,9 @@ export class Controls {
           actions.togglePause = true;
           continue;
         }
-        // Team B's turn: any press moves it along. A left thumb still lands on the joystick, ready to run.
-        if (m.cpu) m.tapThrough();
+        // Team B's turn, faceoffs, breaks and the final screen: any press counts. A left thumb still lands on
+        // the joystick, ready to run.
+        if (m.tapsThrough) m.tapThrough();
         else if (m.playTime < CPU_ATTACK.TAP_GUARD && kind !== 'MOVE') continue;
         if (kind === 'PASS' && !this.pass && !this.shot && !this.spaceAiming) {
           // Measured from the press itself: a fast flick may already have moved on by now.
@@ -199,7 +200,7 @@ export class Controls {
     m.moveIntent = screenDirToWorld(kx || ky ? keyMove : this.move ? joystickVector(this.move.origin, this.move.cur) : vec());
 
     if (!paused) {
-      if (m.cpu) {
+      if (m.tapsThrough) {
         if (pressed.has('Space') || pressed.has('Enter')) m.tapThrough();
       } else if (pressed.has('Space') && !this.spaceAiming && !this.pass && !this.shot && m.beginShotAim()) {
         this.spaceAiming = true;

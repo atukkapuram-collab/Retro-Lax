@@ -32,10 +32,24 @@ export const TIME = {
 /* ───────────────────────────── Game clock (PRD §3.1) ───────────────────────────── */
 export const CLOCK = {
   QUARTERS: 4,
-  QUARTER_SECONDS: 180, // game-clock length of a quarter
+  QUARTER_SECONDS: 135, // game-clock length of a quarter. A whole game takes about 5 real minutes
   RATE: 1.5, // game-clock seconds per second of live play (slow-mo slows the clock too)
   SHOT_CLOCK: 20, // seconds of live play to get a shot off
   SHOT_CLOCK_WARN: 5, // turns red at this many seconds
+  BREAK_TIME: 2, // real seconds between quarters
+  BREAK_TAP_GUARD: 0.5, // a tap can skip the break after this long, so leftover taps don't
+  FINAL_TAP_GUARD: 1, // same for the final screen
+};
+
+/* ───────────────────────────── Faceoffs (PRD §2.8), real seconds ───────────────────────────── */
+export const FACEOFF = {
+  READY_TIME: 0.9, // lining up; taps in here are ignored, so leftover taps never cost you a faceoff
+  SET_MIN: 0.5, // wait between SET and GO. A tap in here is too early
+  SET_MAX: 2,
+  CPU_MIN: 0.21, // Team B's reaction time falls in this range with even ratings
+  CPU_MAX: 0.41,
+  PER_RATING: 0.01, // and shifts this much per point of Faceoff rating between the two
+  RESULT_TIME: 0.9, // how long who won it shows
 };
 
 /* ───────────────────────────── Simulated Team B attack (until you can play defense) ───────────────────────────── */
