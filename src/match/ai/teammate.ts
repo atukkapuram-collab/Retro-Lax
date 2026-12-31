@@ -28,13 +28,31 @@ export function createTeammateBrain(rng: Rng, start: Vec): TeammateBrain {
   };
 }
 
-export function chooseSpot(rng: Rng, carrierPos: Vec, current: Vec): Vec {
-  const options = TEAMMATE.SPOTS.filter((s) => dist(s, carrierPos) >= TEAMMATE.SPACING * 1.5 && dist(s, current) > 1);
+/** `taken` = spots the other teammates are using. */
+export function chooseSpot(rng: Rng, carrierPos: Vec, current: Vec, taken: Vec[] = []): Vec {
+  const options = TEAMMATE.SPOTS.filter(
+    (s) => dist(s, carrierPos) >= TEAMMATE.SPACING * 1.5 && dist(s, current) > 1 && taken.every((t) => dist(s, t) >= TEAMMATE.SPACING),
+  );
   return options.length ? { ...rng.pick(options) } : { ...current };
 }
 
+export interface TeamContext {
+  /** Spots the other off-ball teammates are using. */
+  taken: Vec[];
+  /** Someone else is already cutting: only one cuts at a time. */
+  otherCutting: boolean;
+}
+
 /** Updates the brain and returns where the teammate wants to be. */
-export function teammateTarget(brain: TeammateBrain, self: Player, carrier: Player, defenders: Player[], rng: Rng, dt: number): Vec {
+export function teammateTarget(
+  brain: TeammateBrain,
+  self: Player,
+  carrier: Player,
+  defenders: Player[],
+  rng: Rng,
+  dt: number,
+  team: TeamContext = { taken: [], otherCutting: false },
+): Vec {
   brain.callCooldown -= dt;
   if (self.callTimer > 0) self.callTimer = Math.max(0, self.callTimer - dt);
 
@@ -43,11 +61,11 @@ export function teammateTarget(brain: TeammateBrain, self: Player, carrier: Play
     if (brain.cutTimeLeft <= 0) {
       self.cutting = false;
       brain.cutTimer = rng.range(TEAMMATE.CUT_INTERVAL_MIN, TEAMMATE.CUT_INTERVAL_MAX);
-      brain.spot = chooseSpot(rng, carrier.pos, brain.spot);
+      brain.spot = chooseSpot(rng, carrier.pos, brain.spot, team.taken);
     }
   } else {
     brain.cutTimer -= dt;
-    if (brain.cutTimer <= 0) {
+    if (brain.cutTimer <= 0 && !team.otherCutting) {
       self.cutting = true;
       brain.cutTimeLeft = TEAMMATE.CUT_DURATION;
       brain.cutTarget = {
@@ -59,7 +77,7 @@ export function teammateTarget(brain: TeammateBrain, self: Player, carrier: Play
 
   brain.repositionTimer -= dt;
   if (!self.cutting && (brain.repositionTimer <= 0 || dist(brain.spot, carrier.pos) < TEAMMATE.SPACING)) {
-    brain.spot = chooseSpot(rng, carrier.pos, brain.spot);
+    brain.spot = chooseSpot(rng, carrier.pos, brain.spot, team.taken);
     brain.repositionTimer = rng.range(TEAMMATE.REPOSITION_MIN, TEAMMATE.REPOSITION_MAX);
   }
 

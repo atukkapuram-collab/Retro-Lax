@@ -17,7 +17,7 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 - **Turnovers:** play stays live. The team that wins the ball must carry or pass it past the clear line before it can shoot.
 - **Clear line:** the existing restraining line, 20 yards out from the goal line. *(proposed)*
 - **After a save:** the goalie passes to a teammate, who then clears it. *(proposed)*
-- **Shot clock:** 30 seconds. If it runs out, the other team gets the ball. *(proposed)*
+- **Shot clock:** 20 seconds. If it runs out, the other team gets the ball.
 
 ## Build steps
 
@@ -26,20 +26,50 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 - [x] Face-off style scoreboard: slanted team banners, scores, quarter, game clock and pause
 - [x] Possession marker
 - [x] Big centered goal view: touch a spot, hold for power, drag to re-aim, with clear GOAL, SAVED and WIDE results
-- [ ] Shot clock, "CLEAR IT" prompt, and dodge and check prompts (added along with those features)
+- [x] Shot clock
+- [ ] "CLEAR IT" prompt, and dodge and check prompts (added along with those features)
 
 **Done when:** you can tell at a glance who has the ball, the score, and what you can do next.
 
 ### 2. 3v3 and bot defense
 
-- Three runners per team, with a choice of two teammates to pass to
-- Possession changes on goals, saves, turnovers and shot clock violations
-- Bots stay goal-side and poke when you're careless
-- When you beat your defender, the nearest bot slides over and leaves someone open
-- Timed split and roll dodges; bad timing can cost you the ball
-- Until step 3 is in, a bot possession is a short placeholder that gives the ball back to you
+**The feel:** a fair fight. A new player loses the ball sometimes but still scores in most games, and smart passing beats the defense.
 
-**Done when:** you can dodge a defender, draw a slide and hit the open teammate for a shot, and holding the ball too long gets punished.
+**Teams**
+- Three runners per team, with a choice of two teammates to pass to
+- Each bot guards one attacker and stays goal-side
+
+**Pokes**
+- Bots poke when you're careless: standing still, running straight into them, or holding the ball too long near them. Keep moving and you're mostly safe.
+- Every poke has a small visible warning first: the bot's stick pulls back and flashes for about 0.3 seconds *(proposed)*. Dodging or passing in that window beats it.
+
+**Losing the ball**
+- A poke knocks the ball loose near the spot where it was hit, in the direction of the poke. It never just lands halfway between the two players.
+- On a lucky poke, the ball pops out on the bot's side, so the bot has the better chance at it. About 1 in 3 pokes that connect *(proposed)*.
+- Otherwise it's a real scramble. The nearest player on each team goes for it.
+
+**Slides**
+- When you beat your defender, the nearest bot slides over a beat late, after about 0.5 seconds *(proposed)*
+- Shoot in that window, or wait for the slide and pass to the teammate it left open
+
+**Dodges**
+- One button in the bottom right corner. You dodge in the direction your left thumb is pushing.
+- Tap for a split dodge: quick and low risk
+- Hold briefly for a roll dodge: beats your defender by more, but bad timing can cost you the ball
+- The button always wins over shooting, so a dodge never fires a shot
+
+**When the other team has the ball** (until step 3)
+- A simulated attack of 3 to 5 seconds *(proposed)*: they score, miss or lose it, then you get the ball back
+- Team B's score starts to count
+
+**Build order**
+1. **Done:** 3v3 teams, with passing to either teammate
+2. **Done:** possession changes, shot clock and the simulated attack
+3. Pokes, warnings and loose balls
+4. Dodge button
+5. Slides, then tuning for a fair fight
+
+**Done when:** you can dodge a defender, draw a slide and hit the open teammate for a shot, and careless play gets punished.
 
 ### 3. You on defense
 
@@ -55,13 +85,15 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 
 | Action | Touch | Keyboard |
 | --- | --- | --- |
-| Split dodge | Quick swipe left or right on the right side | Q / E |
-| Roll dodge | Double swipe | Shift + Q / E |
+| Split dodge | Tap the dodge button | E |
+| Roll dodge | Hold the dodge button | Hold E |
 | Poke check | Tap the right side | E |
 | Body check | Swipe on the right side | Q |
 | Switch defender | Tap a teammate | Tab |
 
-Moving, passing and shooting stay the same. **Watch out:** on touch, dodging and shooting both use the right side. A quick swipe will be a dodge, and a hold and pull will be a shot. This needs testing on a real phone.
+Moving, passing and shooting stay the same. The dodge button is confirmed; the defense controls are still proposals.
+
+**Later:** the goal is a very minimal HUD. Buttons are there to make things clear for now.
 
 ## Code that has to change
 
@@ -76,4 +108,3 @@ Player sprites (players stay as circles), sound, quarter breaks and faceoffs, me
 ## Questions to settle
 
 1. What happens when Q4 runs out? The clock runs through four 3-minute quarters, then stops at 0:00 and play carries on.
-2. Is 30 seconds the right shot clock for 3v3, or should it be faster?

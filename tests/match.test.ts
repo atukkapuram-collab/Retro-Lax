@@ -11,11 +11,14 @@ function run(m: Match, seconds: number, until?: () => boolean): void {
 }
 
 describe('Match (headless)', () => {
-  it('runs a minute of idle play without errors and keeps the ball', () => {
+  it('holding the ball keeps it until the shot clock runs out', () => {
     const m = new Match(1);
-    run(m, 60);
+    run(m, 19);
     expect(m.state).toBe('LIVE');
     expect(m.carrier?.team).toBe('HOME');
+    run(m, 1.5);
+    expect(m.lastResult).toBe('SHOT CLOCK');
+    expect(m.possession).toBe('AWAY');
   });
 
   it('a shot from range ends in a result or a rebound, and is counted', () => {
@@ -45,7 +48,7 @@ describe('Match (headless)', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const m = new Match(seed);
       const passer = m.carrier!;
-      expect(m.beginPassAim()).toBe(true);
+      expect(m.beginPassAim(seed % 2 ? 'A2' : 'A3')).toBe(true);
       run(m, 0.2);
       m.releasePass();
       expect(m.ball.state).toBe('PASS');
@@ -61,7 +64,7 @@ describe('Match (headless)', () => {
 
   it('the pass aim window auto-releases after 2 real seconds', () => {
     const m = new Match(3);
-    m.beginPassAim();
+    m.beginPassAim('A2');
     run(m, 2.1, () => m.aim === null);
     expect(m.aim).toBeNull();
     expect(m.stats.passes).toBe(1);

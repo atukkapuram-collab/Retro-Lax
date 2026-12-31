@@ -1,12 +1,12 @@
 /** Scoreboard, result pops, the goal close-up while shooting, joystick, hints, pause and debug. */
-import { DISPLAY, HUD, INPUT, SHOT } from '../data/balance';
+import { DISPLAY, HUD, INPUT, SHOT, TEAM_NAMES } from '../data/balance';
 import { PALETTE } from '../data/palette';
 import type { Renderer } from '../core/renderer';
 import type { Vec } from '../core/vec';
 import type { FacePoint } from '../match/entities';
-import type { Match, ShotResult } from '../match/match';
+import type { CpuOutcome, Match, ShotResult } from '../match/match';
 import { faceToInset, INSET_FRAME_H, INSET_FRAME_W, INSET_PANEL, INSET_TOP } from './inset';
-import { drawText } from './pixelFont';
+import { drawText, textWidth } from './pixelFont';
 import { drawScoreboard, SCOREBOARD_H } from './scoreboard';
 
 export interface HudOptions {
@@ -45,6 +45,8 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
   } else if (result) drawShotResult(r, result, o.time);
   else if (o.shootPrompt) drawGoalGhost(r, o.shootPrompt);
 
+  if (m.cpu) drawCpuAttack(r, m);
+
   // Joystick.
   if (o.joystick) {
     r.strokeCircle(o.joystick.origin.x, o.joystick.origin.y, INPUT.JOYSTICK_RADIUS_PX, PALETTE.JOYSTICK);
@@ -62,11 +64,12 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
   }
 
   // Hints.
-  // Under the scoreboard, clear of the players and the thumbs. Hidden while the goal view is up.
-  if (o.hints && !pv && !flight && !result && !o.shootPrompt) {
+  // Top left under the scoreboard, clear of the teammates and the thumbs. Hidden while the goal view is up.
+  if (o.hints && !pv && !flight && !result && !o.shootPrompt && !m.cpu) {
     const y0 = SCOREBOARD_H + 3;
-    r.rect(0, y0 - 3, W, o.hints.length * 8 + 4, 'rgba(0,0,0,0.45)');
-    o.hints.forEach((h, i) => drawText(ctx, h, W / 2, y0 + i * 8, PALETTE.TEXT, { align: 'center' }));
+    const boxW = Math.max(...o.hints.map((h) => textWidth(h))) + 8;
+    r.rect(0, y0 - 3, boxW, o.hints.length * 8 + 4, 'rgba(0,0,0,0.45)');
+    o.hints.forEach((h, i) => drawText(ctx, h, 4, y0 + i * 8, PALETTE.TEXT));
   }
 
   if (o.debug) drawDebug(r, m, o.fps);
@@ -77,6 +80,40 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
     drawText(ctx, 'TAP, ESC OR P TO RESUME', W / 2, 97, PALETTE.TEXT, { align: 'center' });
     drawText(ctx, 'R = RESET PLAY   ` = DEBUG', W / 2, 109, PALETTE.NEUTRAL, { align: 'center' });
   }
+}
+
+const CPU_RESULT: Record<CpuOutcome, { text: string; good: boolean }> = {
+  GOAL: { text: `${TEAM_NAMES.AWAY} SCORES!`, good: false },
+  SAVE: { text: 'WE SAVED IT!', good: true },
+  MISS: { text: 'THEY MISSED!', good: true },
+  TURNOVER: { text: 'WE STOLE IT!', good: true },
+};
+const CPU_STEPS = ['BRINGING IT UP', 'WORKING IT AROUND', 'LOOKING TO SHOOT'];
+
+/** Team B's simulated possession: a dimmed field, what they're up to, then how it ended. */
+function drawCpuAttack(r: Renderer, m: Match): void {
+  const a = m.cpu;
+  if (!a) return;
+  const y = 66;
+  const h = 56;
+  r.rect(0, SCOREBOARD_H, W, H - SCOREBOARD_H, 'rgba(0,0,0,0.45)');
+  if (m.state === 'CPU_RESULT') {
+    const res = CPU_RESULT[a.outcome];
+    r.rect(0, y, W, h, res.good ? PALETTE.HOME : PALETTE.AWAY);
+    r.rect(0, y, W, 2, PALETTE.HIGHLIGHT);
+    r.rect(0, y + h - 2, W, 2, PALETTE.HIGHLIGHT);
+    drawText(r.ctx, res.text, W / 2, y + 18, PALETTE.TEXT, { scale: 4, align: 'center' });
+    return;
+  }
+  const t = Math.min(0.999, a.elapsed / a.duration);
+  r.rect(0, y, W, h, PALETTE.BOARD);
+  r.rect(0, y, W, 2, PALETTE.AWAY);
+  r.rect(0, y + h - 2, W, 2, PALETTE.AWAY);
+  drawText(r.ctx, `${TEAM_NAMES.AWAY} BALL`, W / 2, y + 9, PALETTE.TEXT, { scale: 3, align: 'center' });
+  drawText(r.ctx, CPU_STEPS[Math.floor(t * CPU_STEPS.length)], W / 2, y + 30, PALETTE.NEUTRAL, { scale: 2, align: 'center' });
+  const bw = 120;
+  r.rect((W - bw) / 2, y + 46, bw, 3, PALETTE.BOARD_CELL);
+  r.rect((W - bw) / 2, y + 46, bw * t, 3, PALETTE.AWAY);
 }
 
 /** Faint goal over the field: shows where to touch without hiding the play. */
