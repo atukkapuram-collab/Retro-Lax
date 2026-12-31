@@ -1,7 +1,7 @@
 import { FIELD } from '../data/balance';
 import { add, clamp, dist, norm, scale, sub, type Vec } from '../core/vec';
 
-/** The attacked goal is at the top of the field (small y). */
+/** The attacked goal is at the small-y end of the field (drawn on the right of the screen). */
 export const GOAL_LINE_Y = FIELD.GOAL_LINE_FROM_END;
 export const GOAL_CENTER: Vec = { x: FIELD.WIDTH / 2, y: GOAL_LINE_Y };
 export const GOAL_HALF_WIDTH = FIELD.GOAL_WIDTH / 2;

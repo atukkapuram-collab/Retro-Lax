@@ -1,15 +1,15 @@
 /**
  * Turns raw pointer/keyboard input into match actions.
  *
- * Touch layout (portrait):
+ * Touch layout (landscape, attacking left to right):
  *   - touch starting on/near your teammate → pass (pull back like a slingshot, release)
- *   - right 40% of the screen, while in shooting range → shot (pull back to aim, hold for power)
- *   - left 60% → floating joystick
+ *   - right half of the screen, while in shooting range → shot (pull back to aim, hold for power)
+ *   - left half → floating joystick
  * Mouse/keyboard: WASD/arrows move, left-drag from teammate passes, right-drag shoots,
  * or hold Space to charge and aim with the mouse over the goal close-up.
  */
 import { DISPLAY, INPUT, PASS } from '../data/balance';
-import type { Camera } from '../core/camera';
+import { screenDirToWorld, type Camera } from '../core/camera';
 import type { Input, PointerKind } from '../core/input';
 import { dist, len, norm, scale, sub, vec, type Vec } from '../core/vec';
 import { insetToFace } from '../ui/inset';
@@ -120,7 +120,7 @@ export class Controls {
           this.move = { id: t.id, origin: { ...t.pos }, cur: { ...t.pos } };
         }
       } else if (ev.type === 'move') {
-        if (t.id === this.passId) m.setPassPull(sub(t.pos, this.passStart));
+        if (t.id === this.passId) m.setPassPull(screenDirToWorld(sub(t.pos, this.passStart)));
         else if (t.id === this.shotId) {
           const a = slingshotToAim(t.pos.x - this.shotStart.x, t.pos.y - this.shotStart.y);
           m.setShotAim(a.u, a.h);
@@ -133,7 +133,7 @@ export class Controls {
         }
       } else {
         if (t.id === this.passId) {
-          m.setPassPull(sub(t.pos, this.passStart));
+          m.setPassPull(screenDirToWorld(sub(t.pos, this.passStart)));
           m.releasePass();
           this.passId = null;
         } else if (t.id === this.shotId) {
@@ -159,7 +159,7 @@ export class Controls {
     const ky = (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0);
     if (kx || ky) this.interacted = true;
     const keyMove = norm({ x: kx, y: ky });
-    m.moveIntent = kx || ky ? keyMove : this.move ? joystickVector(this.move.origin, this.move.cur) : vec();
+    m.moveIntent = screenDirToWorld(kx || ky ? keyMove : this.move ? joystickVector(this.move.origin, this.move.cur) : vec());
 
     if (!paused) {
       if (pressed.has('Space') && !this.spaceAiming && this.passId === null && this.shotId === null && m.beginShotAim()) {

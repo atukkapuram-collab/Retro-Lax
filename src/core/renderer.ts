@@ -1,8 +1,32 @@
 import { DISPLAY } from '../data/balance';
 import type { Vec } from './vec';
 
+export interface ScreenFit {
+  /** CSS size of the canvas before any rotation. */
+  width: number;
+  height: number;
+  /** True when the game is drawn sideways, so an upright phone has to be tilted to play. */
+  rotated: boolean;
+}
+
+/** Fits the landscape canvas to the viewport. Phones held upright get it turned a quarter clockwise. */
+export function fitScreen(vw: number, vh: number, dpr: number, isTouch: boolean): ScreenFit {
+  const rotated = isTouch && vh > vw;
+  const availW = (rotated ? vh : vw) * dpr;
+  const availH = (rotated ? vw : vh) * dpr;
+  // Largest whole-number scale in device pixels; fall back to a fractional fit if the screen is tiny.
+  let scale = Math.floor(Math.min(availW / DISPLAY.WIDTH, availH / DISPLAY.HEIGHT));
+  if (scale < 1) scale = Math.min(availW / DISPLAY.WIDTH, availH / DISPLAY.HEIGHT);
+  return { width: (DISPLAY.WIDTH * scale) / dpr, height: (DISPLAY.HEIGHT * scale) / dpr, rotated };
+}
+
+/** Position inside the canvas's on-screen box (0..1 each way) → canvas pixels, undoing the rotation. */
+export function boxToCanvas(fx: number, fy: number, rotated: boolean): Vec {
+  return rotated ? { x: fy * DISPLAY.WIDTH, y: (1 - fx) * DISPLAY.HEIGHT } : { x: fx * DISPLAY.WIDTH, y: fy * DISPLAY.HEIGHT };
+}
+
 /**
- * Owns the 180×320 canvas. The backing store never changes size: CSS scales it up by a
+ * Owns the 320×180 canvas. The backing store never changes size: CSS scales it up by a
  * whole number of device pixels (nearest-neighbor via `image-rendering: pixelated`) and the
  * page background letterboxes the rest.
  */
@@ -10,6 +34,7 @@ export class Renderer {
   readonly ctx: CanvasRenderingContext2D;
   readonly W = DISPLAY.WIDTH;
   readonly H = DISPLAY.HEIGHT;
+  private rotated = false;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     canvas.width = this.W;
@@ -27,18 +52,18 @@ export class Renderer {
     const vw = window.visualViewport?.width ?? window.innerWidth;
     const vh = window.visualViewport?.height ?? window.innerHeight;
     const dpr = window.devicePixelRatio || 1;
-    // Largest whole-number scale in device pixels; fall back to a fractional fit if the screen is tiny.
-    let scale = Math.floor(Math.min((vw * dpr) / this.W, (vh * dpr) / this.H));
-    if (scale < 1) scale = Math.min((vw * dpr) / this.W, (vh * dpr) / this.H);
-    this.canvas.style.width = `${(this.W * scale) / dpr}px`;
-    this.canvas.style.height = `${(this.H * scale) / dpr}px`;
+    const fit = fitScreen(vw, vh, dpr, window.matchMedia('(pointer: coarse)').matches);
+    this.rotated = fit.rotated;
+    this.canvas.style.width = `${fit.width}px`;
+    this.canvas.style.height = `${fit.height}px`;
+    this.canvas.style.transform = fit.rotated ? 'rotate(90deg)' : '';
   }
 
   /** Browser client coordinates → internal canvas pixels. */
   clientToCanvas(cx: number, cy: number): Vec {
     const r = this.canvas.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return { x: 0, y: 0 }; // not laid out yet
-    return { x: ((cx - r.left) / r.width) * this.W, y: ((cy - r.top) / r.height) * this.H };
+    return boxToCanvas((cx - r.left) / r.width, (cy - r.top) / r.height, this.rotated);
   }
 
   clear(color: string): void {

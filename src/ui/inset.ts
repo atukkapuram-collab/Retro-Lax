@@ -1,4 +1,4 @@
-/** Geometry of the goal close-up ("inset") shown at the top of the screen while aiming a shot. */
+/** Geometry of the goal close-up ("inset") shown at the top left of the screen while aiming a shot. */
 import { FIELD, HUD, SHOT } from '../data/balance';
 import { clamp, type Vec } from '../core/vec';
 import type { FacePoint } from '../match/entities';

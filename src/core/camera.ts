@@ -1,7 +1,12 @@
 import { CAMERA, DISPLAY, FIELD } from '../data/balance';
 import { clamp, type Vec } from './vec';
 
-/** World (yards) ↔ canvas (px). The camera center follows the ball. */
+/**
+ * World (yards) ↔ canvas (px). The camera center follows the ball.
+ *
+ * The world is upright (you attack toward y = 0) but the screen is landscape, so the camera
+ * turns it a quarter: the attacked goal is on the right, and world x runs down the screen.
+ */
 export class Camera {
   x = FIELD.WIDTH / 2;
   y = 50;
@@ -23,13 +28,18 @@ export class Camera {
   toScreen(p: Vec, z = 0): Vec {
     const ppy = DISPLAY.PIXELS_PER_YARD;
     return {
-      x: Math.round((p.x - this.x) * ppy + DISPLAY.WIDTH / 2),
-      y: Math.round((p.y - this.y) * ppy + DISPLAY.HEIGHT / 2 - z * ppy * DISPLAY.Z_SCREEN_FACTOR),
+      x: Math.round((this.y - p.y) * ppy + DISPLAY.WIDTH / 2),
+      y: Math.round((p.x - this.x) * ppy + CAMERA.CENTER_Y_PX - z * ppy * DISPLAY.Z_SCREEN_FACTOR),
     };
   }
 
   toWorld(s: Vec): Vec {
     const ppy = DISPLAY.PIXELS_PER_YARD;
-    return { x: (s.x - DISPLAY.WIDTH / 2) / ppy + this.x, y: (s.y - DISPLAY.HEIGHT / 2) / ppy + this.y };
+    return { x: (s.y - CAMERA.CENTER_Y_PX) / ppy + this.x, y: this.y - (s.x - DISPLAY.WIDTH / 2) / ppy };
   }
+}
+
+/** A drag or stick direction on screen → the same direction on the field (length unchanged). */
+export function screenDirToWorld(d: Vec): Vec {
+  return { x: d.y, y: d.x === 0 ? 0 : -d.x };
 }

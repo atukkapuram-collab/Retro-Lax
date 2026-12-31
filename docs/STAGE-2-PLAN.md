@@ -4,6 +4,11 @@
 
 Items marked *(proposed)* are suggested defaults that haven't been confirmed yet. Where this plan differs from the [PRD](PRD.md), this plan wins for this stage: 3v3 instead of 6v6, and playable defense instead of simulated.
 
+## Screen
+
+- **Landscape only**, like a phone tilted on its side. You attack from left to right.
+- On a phone held upright, the game is drawn sideways, so it can't be played vertically.
+
 ## Rules
 
 - **Teams:** 3 runners and a bot goalie per side.
@@ -16,24 +21,24 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 
 ## Build steps
 
-### 1. 3v3 and bot defense
+### 1. HUD upgrade (first)
+
+- [x] Face-off style scoreboard: slanted team banners, scores, quarter, game clock and pause
+- [x] Possession marker
+- [ ] Shot clock, "CLEAR IT" prompt, and dodge and check prompts (added along with those features)
+
+**Done when:** you can tell at a glance who has the ball, the score, and what you can do next.
+
+### 2. 3v3 and bot defense
 
 - Three runners per team, with a choice of two teammates to pass to
 - Possession changes on goals, saves, turnovers and shot clock violations
 - Bots stay goal-side and poke when you're careless
 - When you beat your defender, the nearest bot slides over and leaves someone open
 - Timed split and roll dodges; bad timing can cost you the ball
-- Until step 3, a bot possession is a short placeholder that gives the ball back to you
+- Until step 3 is in, a bot possession is a short placeholder that gives the ball back to you
 
 **Done when:** you can dodge a defender, draw a slide and hit the open teammate for a shot, and holding the ball too long gets punished.
-
-### 2. HUD upgrade
-
-- Scoreboard with both teams' scores and the shot clock
-- Possession indicator, plus a "CLEAR IT" prompt when needed
-- Clear dodge and check prompts, including cooldowns
-
-**Done when:** you can tell at a glance who has the ball, the score, and what you can do next.
 
 ### 3. You on defense
 
@@ -65,9 +70,9 @@ Moving, passing and shooting stay the same. **Watch out:** on touch, dodging and
 
 ## Not in this stage
 
-Player sprites (players stay as circles), sound, quarters and faceoffs, menus, and franchise mode.
+Player sprites (players stay as circles), sound, quarter breaks and faceoffs, menus, and franchise mode.
 
 ## Questions to settle
 
-1. How does a game end: first to a set score, or a timer? Until this is decided, play is endless.
+1. What happens when Q4 runs out? The clock runs through four 3-minute quarters, then stops at 0:00 and play carries on.
 2. Is 30 seconds the right shot clock for 3v3, or should it be faster?
