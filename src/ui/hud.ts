@@ -19,6 +19,8 @@ export interface HudOptions {
   /** The slide aiming a pass, while there is one. */
   passSlide: { start: Vec; cur: Vec } | null;
   hints: string[] | null;
+  /** Playing by touch rather than mouse: picks the wording of prompts. */
+  touch: boolean;
   /** Set while in range: shows the see-through goal to shoot at. */
   shootPrompt: string | null;
 }
@@ -48,7 +50,7 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
   } else if (result) drawShotResult(r, result, o.time);
   else if (o.shootPrompt) drawGoalGhost(r, o.shootPrompt);
 
-  if (m.cpu) drawCpuAttack(r, m);
+  if (m.cpu) drawCpuAttack(r, m, o.touch);
 
   // Joystick.
   if (o.joystick) {
@@ -110,10 +112,9 @@ const CPU_RESULT: Record<CpuOutcome, { text: string; good: boolean }> = {
   MISS: { text: 'THEY MISSED!', good: true },
   TURNOVER: { text: 'WE STOLE IT!', good: true },
 };
-const CPU_STEPS = ['BRINGING IT UP', 'WORKING IT AROUND', 'LOOKING TO SHOOT'];
 
-/** Team B's simulated possession: a dimmed field, what they're up to, then how it ended. */
-function drawCpuAttack(r: Renderer, m: Match): void {
+/** Team B's simulated possession: a dimmed field, one action at a time, then how it ended. */
+function drawCpuAttack(r: Renderer, m: Match, touch: boolean): void {
   const a = m.cpu;
   if (!a) return;
   const y = 66;
@@ -127,15 +128,13 @@ function drawCpuAttack(r: Renderer, m: Match): void {
     drawText(r.ctx, res.text, W / 2, y + 18, PALETTE.TEXT, { scale: 4, align: 'center' });
     return;
   }
-  const t = Math.min(0.999, a.elapsed / a.duration);
   r.rect(0, y, W, h, PALETTE.BOARD);
   r.rect(0, y, W, 2, PALETTE.AWAY);
   r.rect(0, y + h - 2, W, 2, PALETTE.AWAY);
-  drawText(r.ctx, `${TEAM_NAMES.AWAY} BALL`, W / 2, y + 9, PALETTE.TEXT, { scale: 3, align: 'center' });
-  drawText(r.ctx, CPU_STEPS[Math.floor(t * CPU_STEPS.length)], W / 2, y + 30, PALETTE.NEUTRAL, { scale: 2, align: 'center' });
-  const bw = 120;
-  r.rect((W - bw) / 2, y + 46, bw, 3, PALETTE.BOARD_CELL);
-  r.rect((W - bw) / 2, y + 46, bw * t, 3, PALETTE.AWAY);
+  // The last action stays above the current one, so tapping fast still tells the story.
+  drawText(r.ctx, a.index > 0 ? a.steps[a.index - 1] : `${TEAM_NAMES.AWAY} BALL`, W / 2, y + 9, PALETTE.NEUTRAL, { align: 'center' });
+  drawText(r.ctx, a.steps[a.index], W / 2, y + 22, PALETTE.TEXT, { scale: 2, align: 'center' });
+  drawText(r.ctx, touch ? 'TAP FOR NEXT >' : 'CLICK OR SPACE FOR NEXT >', W / 2, y + 43, PALETTE.HIGHLIGHT, { align: 'center' });
 }
 
 /** Faint goal over the field: shows where to touch without hiding the play. */

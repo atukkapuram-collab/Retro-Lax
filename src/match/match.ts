@@ -47,10 +47,13 @@ export type CpuOutcome = 'GOAL' | 'SAVE' | 'MISS' | 'TURNOVER';
 
 /** Team B's simulated possession. The outcome is rolled up front and revealed at the end. */
 export interface CpuAttack {
-  elapsed: number;
-  duration: number;
-  /** Game-clock seconds used per real second. */
-  clockRate: number;
+  /** What Team B does, in order. */
+  steps: string[];
+  index: number;
+  /** Real seconds until the next step. */
+  timer: number;
+  /** Game-clock seconds each step uses, so tapping through costs the same as watching. */
+  clockPerStep: number;
   outcome: CpuOutcome;
 }
 type Tone = 'good' | 'bad' | 'warn' | 'neutral';
@@ -120,6 +123,32 @@ export function rollCpuOutcome(rng: Rng): CpuOutcome {
   return roll < s ? 'SAVE' : roll < s + w ? 'MISS' : 'TURNOVER';
 }
 
+const CPU_OPENERS = ['BRINGS IT UP THE FIELD', 'CLEARS IT OVER MIDFIELD', 'PUSHES THE FAST BREAK'];
+const CPU_MIDDLES = [
+  'SWINGS IT TO THE WING',
+  'DODGES DOWN THE ALLEY',
+  'WORKS IT BEHIND THE GOAL',
+  'SPINS OFF A CHECK',
+  'SKIPS IT ACROSS THE FIELD',
+  'CUTS HARD TO THE CREASE',
+];
+const CPU_SHOTS = ['WINDS UP FROM THE TOP...', 'SHOOTS ON THE RUN...', 'FIRES FROM THE CREASE...'];
+const CPU_LOSSES = ['FORCES A PASS INSIDE...', 'DODGES INTO TRAFFIC...'];
+
+/** The actions leading up to the outcome. */
+export function cpuSteps(rng: Rng, outcome: CpuOutcome): string[] {
+  const middles = [...CPU_MIDDLES];
+  const steps = [rng.pick(CPU_OPENERS)];
+  const n = CPU_ATTACK.MIN_MIDDLE_STEPS + Math.floor(rng.range(0, CPU_ATTACK.MAX_MIDDLE_STEPS - CPU_ATTACK.MIN_MIDDLE_STEPS + 1));
+  for (let i = 0; i < n; i++) {
+    const pick = rng.pick(middles);
+    middles.splice(middles.indexOf(pick), 1);
+    steps.push(pick);
+  }
+  steps.push(rng.pick(outcome === 'TURNOVER' ? CPU_LOSSES : CPU_SHOTS));
+  return steps;
+}
+
 /** Where to draw the goalie's stick after a goal: never on the ball, or it would look like a save. */
 function beatenFace(face: FacePoint, ball: FacePoint): FacePoint {
   if (faceDistance(face, ball) >= GOALIE.BEATEN_GAP_YD) return face;
@@ -154,6 +183,8 @@ export class Match {
   /** Seconds left to shoot. */
   shotClock: number = CLOCK.SHOT_CLOCK;
   cpu: CpuAttack | null = null;
+  /** Real seconds since you got the ball. */
+  playTime = 0;
   /** Game-clock seconds left in the quarter. */
   clock = CLOCK.QUARTER_SECONDS;
   pops: Pop[] = [];
@@ -183,6 +214,7 @@ export class Match {
     this.lastResult = null;
     this.shotResult = null;
     this.cpu = null;
+    this.playTime = 0;
     this.shotClock = CLOCK.SHOT_CLOCK;
     this.aim = null;
     this.history.clear();
@@ -349,8 +381,10 @@ export class Match {
     this.updateBall(simDt);
     this.recordHistory();
 
-    if (this.state === 'LIVE') this.updateShotClock(simDt);
-    else if (this.state === 'CPU') this.updateCpuAttack(realDt);
+    if (this.state === 'LIVE') {
+      this.playTime += realDt;
+      this.updateShotClock(simDt);
+    } else if (this.state === 'CPU') this.updateCpuAttack(realDt);
     else {
       this.resultTimer -= realDt;
       if (this.resultTimer > 0) return;
@@ -398,24 +432,42 @@ export class Match {
   }
 
   private startCpuAttack(): void {
-    const duration = this.rng.range(CPU_ATTACK.MIN_TIME, CPU_ATTACK.MAX_TIME);
+    const outcome = rollCpuOutcome(this.rng);
+    const steps = cpuSteps(this.rng, outcome);
     this.state = 'CPU';
     this.shotResult = null;
     this.pops = [];
     this.cpu = {
-      elapsed: 0,
-      duration,
-      clockRate: this.rng.range(CPU_ATTACK.MIN_CLOCK, CPU_ATTACK.MAX_CLOCK) / duration,
-      outcome: rollCpuOutcome(this.rng),
+      steps,
+      index: 0,
+      timer: CPU_ATTACK.STEP_TIME,
+      clockPerStep: this.rng.range(CPU_ATTACK.MIN_CLOCK, CPU_ATTACK.MAX_CLOCK) / steps.length,
+      outcome,
     };
   }
 
   private updateCpuAttack(realDt: number): void {
     const a = this.cpu;
     if (!a) return;
-    a.elapsed += realDt;
-    this.runClock(realDt * a.clockRate);
-    if (a.elapsed < a.duration) return;
+    a.timer -= realDt;
+    if (a.timer <= 0) this.nextCpuStep();
+  }
+
+  /** A tap during Team B's turn: on to the next action, or past the outcome to your ball. */
+  tapThrough(): void {
+    if (this.state === 'CPU') this.nextCpuStep();
+    else if (this.state === 'CPU_RESULT') this.resultTimer = 0;
+  }
+
+  private nextCpuStep(): void {
+    const a = this.cpu;
+    if (!a) return;
+    this.runClock(a.clockPerStep);
+    if (a.index < a.steps.length - 1) {
+      a.index++;
+      a.timer = CPU_ATTACK.STEP_TIME;
+      return;
+    }
     if (a.outcome === 'GOAL') this.score.AWAY++;
     this.state = 'CPU_RESULT';
     this.resultTimer = CPU_ATTACK.RESULT_TIME;
