@@ -39,15 +39,14 @@ export interface Tally {
   blocks: number;
 }
 
-export function playPossession(seed: number, k: Skill): Match {
-  const m = new Match(seed);
-  const rng = new Rng(seed * 7919 + 1);
+/** Decides what a simulated player does each frame of live play. */
+function createBot(k: Skill, rng: Rng): (m: Match) => void {
   let tapIn = -1;
   let seen: unknown = null;
   let shotLeft = 0;
   let slides = 0;
   let side = rng.chance(0.5) ? 1 : -1;
-  for (let i = 0; i < 60 * 60 && m.state === 'LIVE'; i++) {
+  return (m) => {
     const c = m.carrier;
     if (c?.team === 'HOME') {
       const toGoal = norm(sub({ x: 30, y: 15 }, c.pos));
@@ -84,9 +83,41 @@ export function playPossession(seed: number, k: Skill): Match {
         }
       }
     } else m.moveIntent = { x: 0, y: 0 };
+  };
+}
+
+export function playPossession(seed: number, k: Skill): Match {
+  const m = new Match(seed);
+  const bot = createBot(k, new Rng(seed * 7919 + 1));
+  for (let i = 0; i < 60 * 60 && m.state === 'LIVE'; i++) {
+    bot(m);
     m.step(m.timeScale() / 60, 1 / 60);
   }
   return m;
+}
+
+/** A whole game. `tapEvery` = real seconds between taps through Team B's turn (Infinity = just watch). */
+export function playGame(seed: number, k: Skill, tapEvery = Infinity): { m: Match; minutes: number } {
+  const m = new Match(seed);
+  const rng = new Rng(seed * 7919 + 1);
+  const bot = createBot(k, rng);
+  m.newGame();
+  let sinceGo = 0;
+  let sinceTap = 0;
+  let frames = 0;
+  while (m.state !== 'FINAL' && frames < 60 * 60 * 30) {
+    frames++;
+    if (m.state === 'LIVE') bot(m);
+    sinceGo = m.faceoff?.phase === 'GO' ? sinceGo + 1 / 60 : 0;
+    if (sinceGo >= k.reaction) m.tapThrough();
+    sinceTap = m.cpu ? sinceTap + 1 / 60 : 0;
+    if (sinceTap >= tapEvery) {
+      sinceTap = 0;
+      m.tapThrough();
+    }
+    m.step(m.timeScale() / 60, 1 / 60);
+  }
+  return { m, minutes: frames / 3600 };
 }
 
 export function play(k: Skill, n: number): Tally {

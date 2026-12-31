@@ -184,5 +184,7 @@ function drawBall(r: Renderer, m: Match, cam: Camera): void {
   const g = cam.toScreen(b.pos);
   r.rect(g.x - 1, g.y, 3, 1, PALETTE.SHADOW);
   const s = cam.toScreen(b.pos, b.z);
+  // On a faceoff it sits right on the white midfield line: outline it so it shows.
+  if (m.state === 'FACEOFF') r.rect(s.x - 2, s.y - 2, 4, 4, '#1b2a1b');
   r.rect(s.x - 1, s.y - 1, 2, 2, PALETTE.BALL);
 }

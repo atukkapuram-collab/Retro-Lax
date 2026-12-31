@@ -12,9 +12,10 @@ import { drawMatch } from './render';
 const TOUCH_HINTS = ['LEFT SIDE: DRAG TO MOVE', 'RIGHT SIDE: SLIDE BACK TO PASS', 'TAP RIGHT SIDE: DODGE A POKE', 'IN RANGE: HOLD STILL TO SHOOT'];
 const MOUSE_HINTS = ['WASD / ARROWS: MOVE', 'CLICK, DRAG BACK: PASS', 'CLICK OR E: DODGE A POKE', 'IN RANGE, HOLD CLICK OR SPACE: SHOOT'];
 
-/** Milestone 1: the on-field prototype. */
+/** One game after another, from the opening faceoff to the final screen. */
 export class MatchScene implements Scene {
-  readonly match = new Match();
+  /** Seeded by the time, so no two games go the same. */
+  readonly match = new Match(Date.now() >>> 0);
   private controls = new Controls();
   private camera = new Camera();
   private paused = false;
@@ -26,6 +27,7 @@ export class MatchScene implements Scene {
     private r: Renderer,
     private input: Input,
   ) {
+    this.match.newGame();
     this.camera.follow(this.match.ball.pos, 0, true);
   }
 
@@ -37,12 +39,16 @@ export class MatchScene implements Scene {
       this.match.cancelAim();
       this.controls.reset();
     }
-    if (a.reset) this.match.resetPlay();
+    if (a.reset) {
+      this.match.newGame();
+      this.controls.reset();
+      this.paused = false;
+    }
     if (this.paused) return;
 
     this.time += dt;
     // Hints fade faster once the player has started playing.
-    if (this.hintTime > 0) this.hintTime -= this.controls.interacted ? dt * 2 : dt;
+    if (this.hintTime > 0 && this.match.state === 'LIVE') this.hintTime -= this.controls.interacted ? dt * 2 : dt;
 
     this.match.step(dt * this.match.timeScale(), dt);
     this.camera.follow(this.match.ball.pos, dt);

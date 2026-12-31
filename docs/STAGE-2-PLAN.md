@@ -13,7 +13,7 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 
 - **Teams:** 3 runners and a bot goalie per side.
 - **One goal:** both teams attack the same goal. The defending team's goalie is in net.
-- **After a goal:** the other team gets the ball, starting out top.
+- **After a goal:** faceoff. So does every quarter.
 - **Turnovers:** play stays live. The team that wins the ball must carry or pass it past the clear line before it can shoot.
 - **Clear line:** the existing restraining line, 20 yards out from the goal line. *(proposed)*
 - **After a save:** the goalie passes to a teammate, who then clears it. *(proposed)*
@@ -106,8 +106,8 @@ Moving, passing and shooting stay the same. Dodging is confirmed; the defense co
 
 ## Not in this stage
 
-Player sprites (players stay as circles), sound, quarter breaks and faceoffs, menus, and franchise mode.
+Player sprites (players stay as circles), sound, menus, and franchise mode.
 
 ## Questions to settle
 
-1. What happens when Q4 runs out? The clock runs through four 3-minute quarters, then stops at 0:00 and play carries on.
+1. **Settled:** when Q4 runs out, the game ends with a final screen. If it's tied, sudden-death overtime decides it.

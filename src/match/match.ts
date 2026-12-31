@@ -6,13 +6,17 @@
  * Flow: LIVE (you carry the ball; aiming a pass or shot slows time) → a terminal result
  * (GOAL / SAVE / WIDE / PICKED OFF / TURNOVER / OUT) → RESULT pause → the other team's ball.
  * Posts, drops and knock-downs keep the play LIVE as loose balls.
+ *
+ * Around that, a game: FACEOFF at the start of each quarter and after every goal, a BREAK when a
+ * quarter runs out, sudden-death overtime if it's tied, then FINAL. nextPhase() decides what's next.
  */
 import { BALL, CHECK, CLOCK, CPU_ATTACK, DEFENDER, DIFFICULTY, DODGE, FIELD, GOALIE, HUD, PASS, PROTOTYPE, SHOT, TEAMMATE, TIME } from '../data/balance';
 import { PALETTE } from '../data/palette';
 import { Rng } from '../core/rng';
 import { add, clamp, dist, len, limit, norm, rotate, scale, sub, vec, type Vec, type Vec3 } from '../core/vec';
 import { createBall, createPlayers, type Ball, type FacePoint, type Player, type ShotType, type Team } from './entities';
-import { GOAL_CENTER, GOAL_LINE_Y, aroundCrease, clampToField, distToGoal, inShootingRange, isInField, pushOutOfCrease } from './field';
+import { GOAL_CENTER, GOAL_LINE_Y, MIDFIELD_Y, aroundCrease, clampToField, distToGoal, inShootingRange, isInField, pushOutOfCrease } from './field';
+import { createFaceoff, stepFaceoff, tapFaceoff, type Faceoff } from './faceoff';
 import { arrive, carryPos, maxSpeed, resolveCollisions, stepLooseBall, stepPlayer } from './physics';
 import {
   catchChance,
@@ -101,7 +105,14 @@ export interface Stats {
   ankles: number;
   passes: number;
   catches: number;
+  /** Team B shots your goalie saved. */
+  stops: number;
+  faceoffsWon: number;
 }
+
+const noStats = (): Stats => ({
+  goals: 0, shots: 0, saves: 0, wide: 0, posts: 0, turnovers: 0, strips: 0, slides: 0, blocks: 0, ankles: 0, passes: 0, catches: 0, stops: 0, faceoffsWon: 0,
+});
 
 export interface DebugInfo {
   lastCatchP: number | null;
@@ -176,7 +187,7 @@ export class Match {
   players: Player[] = [];
   ball: Ball = createBall();
   time = 0;
-  state: 'LIVE' | 'RESULT' | 'CPU' | 'CPU_RESULT' = 'LIVE';
+  state: 'LIVE' | 'RESULT' | 'CPU' | 'CPU_RESULT' | 'FACEOFF' | 'BREAK' | 'FINAL' = 'LIVE';
   resultTimer = 0;
   lastResult: ResultKind | null = null;
   shotResult: ShotResult | null = null;
@@ -184,8 +195,15 @@ export class Match {
   aim: Aim | null = null;
   /** Joystick / keyboard direction, length 0..1. */
   moveIntent: Vec = vec();
-  stats: Stats = { goals: 0, shots: 0, saves: 0, wide: 0, posts: 0, turnovers: 0, strips: 0, slides: 0, blocks: 0, ankles: 0, passes: 0, catches: 0 };
+  stats: Stats = noStats();
   score: Record<Team, number> = { HOME: 0, AWAY: 0 };
+  /** One entry per quarter played, plus one for overtime. */
+  scoreByQuarter: Record<Team, number>[] = [{ HOME: 0, AWAY: 0 }];
+  faceoff: Faceoff | null = null;
+  /** The quarter's clock has run out; it ends as soon as the action does. */
+  private periodOver = false;
+  /** The last play ended in a goal, so a faceoff comes next. */
+  private justScored = false;
   /** Team whose ball it is (or last was, while it's loose). */
   possession: Team = 'HOME';
   quarter = 1;
@@ -219,6 +237,85 @@ export class Match {
 
   /* ───────────── Setup ───────────── */
 
+  /** A fresh game from the opening faceoff. (A new Match starts straight in live play.) */
+  newGame(): void {
+    this.stats = noStats();
+    this.score = { HOME: 0, AWAY: 0 };
+    this.scoreByQuarter = [{ HOME: 0, AWAY: 0 }];
+    this.quarter = 1;
+    this.startPeriod();
+  }
+
+  get overtime(): boolean {
+    return this.quarter > CLOCK.QUARTERS;
+  }
+
+  private startPeriod(): void {
+    this.clock = CLOCK.QUARTER_SECONDS;
+    this.periodOver = false;
+    this.startFaceoff();
+  }
+
+  private startFaceoff(): void {
+    this.resetPlay();
+    this.pops = [];
+    this.state = 'FACEOFF';
+    this.justScored = false;
+    const us = this.controlled ?? this.players[0];
+    const them = this.defenders().find((d) => d.marksId === us.id) ?? this.defenders()[0];
+    this.toLoose();
+    this.ball.state = 'DEAD';
+    this.ball.pos = { x: GOAL_CENTER.x, y: MIDFIELD_Y };
+    this.ball.z = 0;
+    us.pos = { x: GOAL_CENTER.x, y: MIDFIELD_Y + 1.4 };
+    them.pos = { x: GOAL_CENTER.x, y: MIDFIELD_Y - 1.4 };
+    us.facing = { x: 0, y: -1 };
+    them.facing = { x: 0, y: 1 };
+    this.faceoff = createFaceoff(this.rng, them.ratings.faceoff, us.ratings.faceoff);
+  }
+
+  private endFaceoff(): void {
+    const won = this.faceoff?.result === 'WON';
+    if (won) {
+      this.stats.faceoffsWon++;
+      this.resetPlay();
+      return;
+    }
+    this.faceoff = null;
+    this.possession = 'AWAY';
+    this.startCpuAttack();
+  }
+
+  /** What follows a finished play. */
+  private nextPhase(): void {
+    const tied = this.score.HOME === this.score.AWAY;
+    if (!tied && (this.overtime || (this.periodOver && this.quarter === CLOCK.QUARTERS))) {
+      this.pausePlay('FINAL', CLOCK.FINAL_TAP_GUARD);
+    } else if (this.periodOver) this.pausePlay('BREAK', CLOCK.BREAK_TIME);
+    else if (this.justScored) this.startFaceoff();
+    else if (this.state === 'RESULT' && this.possession === 'AWAY') this.startCpuAttack();
+    else {
+      this.resetPlay();
+      this.pop('OUR BALL', 'good', false);
+    }
+  }
+
+  private pausePlay(state: 'BREAK' | 'FINAL', timer: number): void {
+    this.state = state;
+    this.resultTimer = timer;
+    this.aim = null;
+    this.cpu = null;
+    this.shotResult = null;
+    this.slowmo = 0;
+    this.pops = [];
+  }
+
+  private addGoal(team: Team): void {
+    this.score[team]++;
+    this.scoreByQuarter[this.scoreByQuarter.length - 1][team]++;
+    this.justScored = true;
+  }
+
   resetPlay(): void {
     const j = PROTOTYPE.START_JITTER;
     this.players = createPlayers(PROTOTYPE.PLAYERS, () => this.rng.range(-j, j));
@@ -233,6 +330,8 @@ export class Match {
     this.lastResult = null;
     this.shotResult = null;
     this.cpu = null;
+    this.faceoff = null;
+    this.justScored = false;
     this.playTime = 0;
     this.shotClock = CLOCK.SHOT_CLOCK;
     this.aim = null;
@@ -427,7 +526,16 @@ export class Match {
   step(simDt: number, realDt: number): void {
     this.time += simDt;
     this.updatePops(realDt);
+    if (this.state === 'FACEOFF' || this.state === 'BREAK' || this.state === 'FINAL') {
+      this.updateStoppage(realDt);
+      return;
+    }
     this.updateClock(simDt);
+    // The horn: live play stops right there, but a shot in the air still counts.
+    if (this.state === 'LIVE' && this.periodOver && this.ball.state !== 'SHOT') {
+      this.nextPhase();
+      return;
+    }
     this.updateAim(realDt);
     this.slowmo = Math.max(0, this.slowmo - realDt);
     this.updateTimers(simDt);
@@ -462,12 +570,21 @@ export class Match {
     } else if (this.state === 'CPU') this.updateCpuAttack(realDt);
     else {
       this.resultTimer -= realDt;
-      if (this.resultTimer > 0) return;
-      if (this.state === 'RESULT' && this.possession === 'AWAY') this.startCpuAttack();
-      else {
-        this.resetPlay();
-        this.pop('OUR BALL', 'good', false);
-      }
+      if (this.resultTimer <= 0) this.nextPhase();
+    }
+  }
+
+  /** Faceoffs, breaks and the final screen: nobody moves. */
+  private updateStoppage(realDt: number): void {
+    if (this.faceoff) {
+      if (stepFaceoff(this.faceoff, realDt)) this.endFaceoff();
+      return;
+    }
+    this.resultTimer = Math.max(0, this.resultTimer - realDt);
+    if (this.state === 'BREAK' && this.resultTimer === 0) {
+      this.quarter++;
+      this.scoreByQuarter.push({ HOME: 0, AWAY: 0 });
+      this.startPeriod();
     }
   }
 
@@ -499,17 +616,16 @@ export class Match {
     this.pops = this.pops.filter((p) => p.ttl > 0);
   }
 
-  /** Runs during live play only. The last quarter stops at 0:00: how a game ends isn't decided yet. */
+  /** Runs during live play only. */
   private updateClock(simDt: number): void {
     if (this.state === 'LIVE') this.runClock(simDt * CLOCK.RATE);
   }
 
+  /** Overtime has no clock: it lasts until somebody scores. */
   private runClock(seconds: number): void {
-    if (this.clock <= 0) return;
+    if (this.overtime) return;
     this.clock = Math.max(0, this.clock - seconds);
-    if (this.clock > 0 || this.quarter >= CLOCK.QUARTERS) return;
-    this.quarter++;
-    this.clock = CLOCK.QUARTER_SECONDS;
+    if (this.clock === 0) this.periodOver = true;
   }
 
   /** Never cuts off a shot already in the air. */
@@ -545,10 +661,19 @@ export class Match {
     if (a.timer <= 0) this.nextCpuStep();
   }
 
-  /** A tap during Team B's turn: on to the next action, or past the outcome to your ball. */
+  /** Whether a press anywhere means tapThrough() right now, rather than playing the ball. */
+  get tapsThrough(): boolean {
+    return this.state !== 'LIVE' && this.state !== 'RESULT';
+  }
+
+  /** One tap: move Team B's turn along, go for the faceoff, skip a break or play again. */
   tapThrough(): void {
     if (this.state === 'CPU') this.nextCpuStep();
     else if (this.state === 'CPU_RESULT') this.resultTimer = 0;
+    else if (this.state === 'FACEOFF' && this.faceoff) tapFaceoff(this.faceoff);
+    else if (this.state === 'BREAK') {
+      if (this.resultTimer <= CLOCK.BREAK_TIME - CLOCK.BREAK_TAP_GUARD) this.resultTimer = 0;
+    } else if (this.state === 'FINAL' && this.resultTimer <= 0) this.newGame();
   }
 
   private nextCpuStep(): void {
@@ -560,7 +685,8 @@ export class Match {
       a.timer = CPU_ATTACK.STEP_TIME;
       return;
     }
-    if (a.outcome === 'GOAL') this.score.AWAY++;
+    if (a.outcome === 'GOAL') this.addGoal('AWAY');
+    else if (a.outcome === 'SAVE') this.stats.stops++;
     this.state = 'CPU_RESULT';
     this.resultTimer = CPU_ATTACK.RESULT_TIME;
   }
@@ -1101,7 +1227,7 @@ export class Match {
       b.vel = vec();
       b.vz = 0;
       this.stats.goals++;
-      this.score.HOME++;
+      this.addGoal('HOME');
       this.shotResult = { kind: 'GOAL', final: s.final, goalieFace: beatenFace(s.goalieFace, s.final) };
       this.pop('GOAL!', 'good', true);
       this.endPlay('GOAL');
