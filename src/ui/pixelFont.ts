@@ -1,5 +1,5 @@
 /**
- * Tiny 3×5 bitmap font drawn with fillRect, so text stays crisp at 180×320 without a font file.
+ * Tiny 3×5 bitmap font drawn with fillRect, so text stays crisp at 320×180 without a font file.
  * Each glyph is 5 rows of 3 cells ('#' = on). Text is upper-cased.
  */
 const GLYPHS: Record<string, string> = {

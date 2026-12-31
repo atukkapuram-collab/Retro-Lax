@@ -5,11 +5,11 @@
  * (GOAL / SAVE / WIDE / PICKED OFF / TURNOVER / OUT) → RESULT pause → reset the play.
  * Posts, drops and knock-downs keep the play LIVE as loose balls.
  */
-import { BALL, DEFENDER, FIELD, GOALIE, HUD, PASS, PROTOTYPE, SHOT, TIME } from '../data/balance';
+import { BALL, CLOCK, DEFENDER, FIELD, GOALIE, HUD, PASS, PROTOTYPE, SHOT, TIME } from '../data/balance';
 import { PALETTE } from '../data/palette';
 import { Rng } from '../core/rng';
 import { add, clamp, dist, len, limit, norm, rotate, scale, sub, vec, type Vec, type Vec3 } from '../core/vec';
-import { createBall, createPlayers, type Ball, type FacePoint, type Player, type ShotType } from './entities';
+import { createBall, createPlayers, type Ball, type FacePoint, type Player, type ShotType, type Team } from './entities';
 import { GOAL_CENTER, GOAL_LINE_Y, clampToField, distToGoal, inShootingRange, isInField, pushOutOfCrease } from './field';
 import { arrive, carryPos, maxSpeed, resolveCollisions, stepLooseBall, stepPlayer } from './physics';
 import {
@@ -113,6 +113,12 @@ export class Match {
   /** Joystick / keyboard direction, length 0..1. */
   moveIntent: Vec = vec();
   stats: Stats = { goals: 0, shots: 0, saves: 0, wide: 0, posts: 0, turnovers: 0, passes: 0, catches: 0 };
+  score: Record<Team, number> = { HOME: 0, AWAY: 0 };
+  /** Team that has, or last had, the ball. */
+  possession: Team = 'HOME';
+  quarter = 1;
+  /** Game-clock seconds left in the quarter. */
+  clock = CLOCK.QUARTER_SECONDS;
   pops: Pop[] = [];
   debug: DebugInfo = { lastCatchP: null, lastSaveP: null, lastInterceptP: null, lastSpread: null };
 
@@ -273,6 +279,7 @@ export class Match {
   step(simDt: number, realDt: number): void {
     this.time += simDt;
     this.updatePops(realDt);
+    this.updateClock(simDt);
     this.updateAim(realDt);
 
     for (const p of this.players) p.desiredVel = vec();
@@ -309,6 +316,15 @@ export class Match {
   private updatePops(realDt: number): void {
     for (const p of this.pops) p.ttl -= realDt;
     this.pops = this.pops.filter((p) => p.ttl > 0);
+  }
+
+  /** Runs during live play only. The last quarter stops at 0:00: how a game ends isn't decided yet. */
+  private updateClock(simDt: number): void {
+    if (this.state !== 'LIVE' || this.clock <= 0) return;
+    this.clock = Math.max(0, this.clock - simDt * CLOCK.RATE);
+    if (this.clock > 0 || this.quarter >= CLOCK.QUARTERS) return;
+    this.quarter++;
+    this.clock = CLOCK.QUARTER_SECONDS;
   }
 
   private updateAim(realDt: number): void {
@@ -459,6 +475,7 @@ export class Match {
     const b = this.ball;
     b.state = 'HELD';
     b.ownerId = p.id;
+    this.possession = p.team;
     b.pass = null;
     b.shot = null;
     b.vel = vec();
@@ -691,6 +708,7 @@ export class Match {
       b.vel = vec();
       b.vz = 0;
       this.stats.goals++;
+      this.score.HOME++;
       this.pop('GOAL!', 'good', true);
       this.endPlay('GOAL');
     }

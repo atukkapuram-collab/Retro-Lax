@@ -3,7 +3,7 @@
  *
  * Units, unless a name says otherwise:
  *   distance = yards, time = seconds, speed = yards/second,
- *   "PX" = internal canvas pixels (the canvas is 180×320).
+ *   "PX" = internal canvas pixels (the canvas is 320×180, landscape).
  * Ratings run 1–10. Code turns them into 0..1 with rating01(r) = (r - 1) / 9,
  * then blends between an "_AT_1" and an "_AT_10" value.
  *
@@ -14,8 +14,8 @@ import type { PrototypePlayer } from '../match/entities';
 
 /* ───────────────────────────── Display ───────────────────────────── */
 export const DISPLAY = {
-  WIDTH: 180, // internal canvas width (px)
-  HEIGHT: 320, // internal canvas height (px)
+  WIDTH: 320, // internal canvas width (px)
+  HEIGHT: 180, // internal canvas height (px)
   PIXELS_PER_YARD: 4, // world zoom. 3 = see more field, 5 = bigger players
   Z_SCREEN_FACTOR: 0.75, // how far up the screen 1 yd of ball height is drawn (fake 3/4 tilt)
 };
@@ -28,6 +28,17 @@ export const TIME = {
   BULLET_SCALE_SHOT: 0.6, // game speed while aiming a shot (1 = no slow-mo)
   RESULT_PAUSE: 1.6, // real seconds the result shows before the play resets
 };
+
+/* ───────────────────────────── Game clock (PRD §3.1) ───────────────────────────── */
+export const CLOCK = {
+  QUARTERS: 4,
+  QUARTER_SECONDS: 180, // game-clock length of a quarter
+  RATE: 1.5, // game-clock seconds per second of live play (slow-mo slows the clock too)
+};
+
+/* ───────────────────────────── Teams ───────────────────────────── */
+/** Placeholder names until team creation exists. About 6 letters fit on the scoreboard. */
+export const TEAM_NAMES = { HOME: 'TEAM A', AWAY: 'TEAM B' };
 
 /* ───────────────────────────── Field ───────────────────────────── */
 export const FIELD = {
@@ -215,24 +226,26 @@ export const BALL = {
 export const CAMERA = {
   FOLLOW_RATE: 6, // higher = snappier follow
   LOOK_AHEAD_YD: 8, // camera sits this far ahead of the ball toward the goal
-  MIN_X: 20,
-  MAX_X: 40,
-  MIN_Y: 28, // keeps the goal below the shot inset
-  MAX_Y: 80,
+  CENTER_Y_PX: 102, // screen row the camera centers on: the middle of the space below the scoreboard
+  // World limits. World x runs down the screen (sideline to sideline), world y runs right to left.
+  MIN_X: 17.5,
+  MAX_X: 41.5,
+  MIN_Y: 36, // the attacked end line sits near the right edge
+  MAX_Y: 74,
 };
 
 /* ───────────────────────────── Input ───────────────────────────── */
 export const INPUT = {
-  SHOOT_ZONE_START: 0.6, // touches right of this fraction of the screen are shots (left = joystick)
+  SHOOT_ZONE_START: 0.5, // touches right of this fraction of the screen are shots (left = joystick)
   JOYSTICK_RADIUS_PX: 18, // pull this far for full speed
   JOYSTICK_DEAD_ZONE: 0.15, // fraction of radius ignored
-  PAUSE_BUTTON: { x: 162, y: 2, w: 16, h: 12 },
+  PAUSE_BUTTON: { x: 298, y: 0, w: 22, h: 24 }, // right end of the scoreboard
 };
 
 /* ───────────────────────────── HUD ───────────────────────────── */
 export const HUD = {
-  INSET_CX: 90, // center x of the goal close-up shown while aiming a shot
-  INSET_BOTTOM: 84, // turf line of the close-up
+  INSET_CX: 48, // center x of the goal close-up shown while aiming a shot (left, clear of the play)
+  INSET_BOTTOM: 94, // turf line of the close-up
   INSET_PX_PER_YD: 26, // close-up zoom
   INSET_MARGIN: 10,
   HINT_DURATION: 10, // seconds the control hints show

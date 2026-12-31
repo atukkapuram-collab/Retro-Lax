@@ -21,7 +21,7 @@ A game you can pick up for 5 minutes and still be playing an hour later. Each ma
 ### 1.3 Target platform
 
 - Web browser, desktop and mobile (iOS Safari, Android Chrome)
-- **Portrait orientation first** (9:16 layout), with letterboxing on desktop
+- **Landscape only** (16:9 layout), with letterboxing on desktop. On a phone held upright, the game is drawn sideways so the player has to tilt it
 - Offline-capable after the first load; no accounts and no server
 - Target: 60 fps on a mid-range phone from 2021
 
@@ -50,13 +50,13 @@ No game engine or framework is required. If the team prefers one, Phaser 3 is an
 
 ## 2. Core gameplay
 
-The player controls whoever has the ball on offense. The view is top-down at a slight tilt (about 3/4), and the field scrolls vertically toward the opponent's goal at the top of the screen.
+The player controls whoever has the ball on offense. The view is top-down at a slight tilt (about 3/4), and the field scrolls horizontally toward the opponent's goal on the right of the screen.
 
 ### 2.1 Controls
 
 | Action | Touch | Keyboard / mouse |
 | --- | --- | --- |
-| Move ball carrier | Drag anywhere on the left 60% of the screen (floating virtual joystick) | WASD or arrow keys |
+| Move ball carrier | Drag anywhere on the left half of the screen (floating virtual joystick) | WASD or arrow keys |
 | Pass | Tap and hold a teammate, drag back to aim, release | Click and drag from a teammate, release |
 | Shoot | Drag back from the goal area to aim, release | Right-click drag, or Space to charge and mouse to aim |
 | Dodge | Swipe left or right on the right side | Q / E |
@@ -316,7 +316,7 @@ Other player fields: name, number, position, age (18–35), overall rating, pote
 
 ### 5.2 Art direction
 
-- **Resolution**: internal canvas 180×320 pixels, scaled up by whole numbers with nearest-neighbor filtering
+- **Resolution**: internal canvas 320×180 pixels, scaled up by whole numbers with nearest-neighbor filtering
 - **Palette**: a limited 32-color palette, with team colors swapped in via palette mapping
 - **Field**: bright green turf with white lines, goals with mesh nets, creases, the midfield line and the restraining lines
 - **Players**: 16×16 sprites with a helmet, stick and jersey; the jersey and helmet use the team's 2 colors
@@ -436,7 +436,7 @@ interface FranchiseSave {
 
 ### 6.6 Acceptance criteria for version 1
 
-- [ ] A quick match can be played start to finish on a phone in portrait mode with touch only
+- [ ] A quick match can be played start to finish on a phone in landscape with touch only
 - [ ] A quick match can be played start to finish on desktop with mouse and keyboard
 - [ ] Runs at 60 fps on a mid-range phone during 6v6 play
 - [ ] A full franchise season, playoffs and offseason can be completed, saved, closed and resumed

@@ -25,7 +25,7 @@ export function drawMatch(r: Renderer, m: Match, cam: Camera, t: number): void {
   drawField(r, m, cam);
   // Shadows first so every body sits on top of them.
   for (const p of m.players) drawShadow(r, cam, p);
-  const sorted = [...m.players].sort((a, b) => a.pos.y - b.pos.y);
+  const sorted = [...m.players].sort((a, b) => a.pos.x - b.pos.x) // world x runs down the screen;
   for (const p of sorted) drawPlayer(r, m, cam, p, t);
   drawPassPreview(r, m, cam);
   drawBall(r, m, cam);
@@ -45,9 +45,9 @@ function drawField(r: Renderer, m: Match, cam: Camera): void {
   for (let y = 0; y < FIELD.LENGTH; y += 5) {
     const a = cam.toScreen({ x: 0, y });
     const b = cam.toScreen({ x: FIELD.WIDTH, y: Math.min(FIELD.LENGTH, y + 5) });
-    if (b.y < 0 || a.y > DISPLAY.HEIGHT) continue;
+    if (a.x < 0 || b.x > DISPLAY.WIDTH) continue;
     ctx.fillStyle = (y / 5) % 2 === 0 ? PALETTE.TURF_A : PALETTE.TURF_B;
-    ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    ctx.fillRect(b.x, a.y, a.x - b.x, b.y - a.y);
   }
 
   // Boundary, restraining lines, midfield.
@@ -68,7 +68,7 @@ function drawField(r: Renderer, m: Match, cam: Camera): void {
   ctx.strokeStyle = inRange ? PALETTE.LINE_RANGE : PALETTE.LINE_FAINT;
   ctx.setLineDash([2, 3]);
   ctx.beginPath();
-  ctx.arc(g.x + 0.5, g.y + 0.5, FIELD.SHOOTING_RANGE * P, 0, Math.PI);
+  ctx.arc(g.x + 0.5, g.y + 0.5, FIELD.SHOOTING_RANGE * P, Math.PI / 2, (Math.PI * 3) / 2);
   ctx.stroke();
   ctx.setLineDash([]);
 
@@ -89,12 +89,12 @@ function drawGoal(r: Renderer, cam: Camera, lineY: number, back: number): void {
   ctx.beginPath();
   ctx.moveTo(lp.x, lp.y);
   ctx.lineTo(tip.x, tip.y);
-  ctx.lineTo(rp.x + 1, rp.y);
+  ctx.lineTo(rp.x, rp.y + 1);
   ctx.closePath();
   ctx.fill();
   r.line(lp.x, lp.y, rp.x, rp.y, PALETTE.LINE);
   r.rect(lp.x - 1, lp.y - 1, 2, 2, '#ffffff');
-  r.rect(rp.x, rp.y - 1, 2, 2, '#ffffff');
+  r.rect(rp.x - 1, rp.y, 2, 2, '#ffffff');
 }
 
 function drawShadow(r: Renderer, cam: Camera, p: Player): void {

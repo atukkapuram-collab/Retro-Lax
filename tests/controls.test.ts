@@ -3,8 +3,8 @@ import { INPUT } from '../src/data/balance';
 import { joystickVector, routePointerDown, type RouteContext } from '../src/match/controls';
 
 const ctx: RouteContext = {
-  canvasW: 180,
-  teammateScreen: { x: 40, y: 200 },
+  canvasW: 320,
+  teammateScreen: { x: 80, y: 100 },
   canPass: true,
   canShoot: true,
   pauseRect: INPUT.PAUSE_BUTTON,
@@ -12,28 +12,28 @@ const ctx: RouteContext = {
 
 describe('touch routing', () => {
   it('touch on the teammate starts a pass, even in the joystick zone', () => {
-    expect(routePointerDown({ x: 45, y: 205 }, 'touch', 0, ctx)).toBe('PASS');
+    expect(routePointerDown({ x: 85, y: 105 }, 'touch', 0, ctx)).toBe('PASS');
   });
   it('right side shoots only when in range', () => {
-    expect(routePointerDown({ x: 150, y: 250 }, 'touch', 0, ctx)).toBe('SHOT');
-    expect(routePointerDown({ x: 150, y: 250 }, 'touch', 0, { ...ctx, canShoot: false })).toBe('NONE');
+    expect(routePointerDown({ x: 260, y: 140 }, 'touch', 0, ctx)).toBe('SHOT');
+    expect(routePointerDown({ x: 260, y: 140 }, 'touch', 0, { ...ctx, canShoot: false })).toBe('NONE');
   });
   it('left side is the joystick', () => {
-    expect(routePointerDown({ x: 60, y: 280 }, 'touch', 0, ctx)).toBe('MOVE');
+    expect(routePointerDown({ x: 120, y: 160 }, 'touch', 0, ctx)).toBe('MOVE');
   });
   it('the pause button wins', () => {
-    expect(routePointerDown({ x: 168, y: 6 }, 'touch', 0, ctx)).toBe('PAUSE');
+    expect(routePointerDown({ x: 308, y: 6 }, 'touch', 0, ctx)).toBe('PAUSE');
   });
   it('no pass when you cannot pass', () => {
-    expect(routePointerDown({ x: 40, y: 200 }, 'touch', 0, { ...ctx, canPass: false })).toBe('MOVE');
+    expect(routePointerDown({ x: 80, y: 100 }, 'touch', 0, { ...ctx, canPass: false })).toBe('MOVE');
   });
 });
 
 describe('mouse routing', () => {
   it('left-drag from teammate passes; right-drag shoots; other clicks do nothing', () => {
-    expect(routePointerDown({ x: 40, y: 200 }, 'mouse', 0, ctx)).toBe('PASS');
-    expect(routePointerDown({ x: 100, y: 100 }, 'mouse', 2, ctx)).toBe('SHOT');
-    expect(routePointerDown({ x: 100, y: 100 }, 'mouse', 0, ctx)).toBe('NONE');
+    expect(routePointerDown({ x: 80, y: 100 }, 'mouse', 0, ctx)).toBe('PASS');
+    expect(routePointerDown({ x: 200, y: 100 }, 'mouse', 2, ctx)).toBe('SHOT');
+    expect(routePointerDown({ x: 200, y: 100 }, 'mouse', 0, ctx)).toBe('NONE');
   });
 });
 

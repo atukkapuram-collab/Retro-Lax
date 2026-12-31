@@ -1,4 +1,4 @@
-/** Score line, result pops, the goal close-up while shooting, joystick, hints, pause and debug. */
+/** Scoreboard, result pops, the goal close-up while shooting, joystick, hints, pause and debug. */
 import { DISPLAY, HUD, INPUT, SHOT } from '../data/balance';
 import { PALETTE } from '../data/palette';
 import type { Renderer } from '../core/renderer';
@@ -7,6 +7,7 @@ import type { FacePoint } from '../match/entities';
 import type { Match } from '../match/match';
 import { faceToInset, INSET_FRAME_H, INSET_FRAME_W, INSET_PANEL, INSET_TOP } from './inset';
 import { drawText } from './pixelFont';
+import { drawScoreboard, SCOREBOARD_H } from './scoreboard';
 
 export interface HudOptions {
   fps: number;
@@ -29,13 +30,7 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
     r.strokeRect(1, 1, W - 2, H - 2, PALETTE.BULLET);
   }
 
-  // Top bar.
-  r.rect(0, 0, W, 15, 'rgba(0,0,0,0.45)');
-  drawText(ctx, `GOALS ${m.stats.goals}  SHOTS ${m.stats.shots}  SAVES ${m.stats.saves}`, 3, 5, PALETTE.TEXT);
-  const pb = INPUT.PAUSE_BUTTON;
-  r.strokeRect(pb.x, pb.y, pb.w, pb.h, PALETTE.TEXT);
-  r.rect(pb.x + 5, pb.y + 3, 2, pb.h - 6, PALETTE.TEXT);
-  r.rect(pb.x + 9, pb.y + 3, 2, pb.h - 6, PALETTE.TEXT);
+  drawScoreboard(r, m);
 
   // Goal close-up while aiming or while the shot is in the air.
   const pv = m.shotPreview();
@@ -54,14 +49,15 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
   for (const p of m.pops) {
     const k = p.ttl / p.life;
     const rise = (1 - k) * 8;
-    if (p.big) drawText(ctx, p.text, W / 2, 140 - rise, p.color, { scale: 3, align: 'center' });
-    else drawText(ctx, p.text, W / 2, 175 + smallRow++ * 8 - rise, p.color, { align: 'center' });
+    if (p.big) drawText(ctx, p.text, W / 2, 66 - rise, p.color, { scale: 3, align: 'center' });
+    else drawText(ctx, p.text, W / 2, 92 + smallRow++ * 8 - rise, p.color, { align: 'center' });
   }
 
   // Hints.
   if (o.rangeHint && !pv && !flight) drawText(ctx, o.rangeHint, W - 3, H - 10, PALETTE.HIGHLIGHT, { align: 'right' });
-  if (o.hints) {
-    const y0 = H - 12 - o.hints.length * 8 - (o.rangeHint ? 8 : 0);
+  // Under the scoreboard, clear of the players and the thumbs. Hidden while the goal close-up is up.
+  if (o.hints && !pv && !flight) {
+    const y0 = SCOREBOARD_H + 3;
     r.rect(0, y0 - 3, W, o.hints.length * 8 + 4, 'rgba(0,0,0,0.45)');
     o.hints.forEach((h, i) => drawText(ctx, h, W / 2, y0 + i * 8, PALETTE.TEXT, { align: 'center' }));
   }
@@ -70,9 +66,9 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
 
   if (o.paused) {
     r.rect(0, 0, W, H, 'rgba(0,0,0,0.6)');
-    drawText(ctx, 'PAUSED', W / 2, 140, PALETTE.TEXT, { scale: 3, align: 'center' });
-    drawText(ctx, 'TAP, ESC OR P TO RESUME', W / 2, 165, PALETTE.TEXT, { align: 'center' });
-    drawText(ctx, 'R = RESET PLAY   ` = DEBUG', W / 2, 177, PALETTE.NEUTRAL, { align: 'center' });
+    drawText(ctx, 'PAUSED', W / 2, 72, PALETTE.TEXT, { scale: 3, align: 'center' });
+    drawText(ctx, 'TAP, ESC OR P TO RESUME', W / 2, 97, PALETTE.TEXT, { align: 'center' });
+    drawText(ctx, 'R = RESET PLAY   ` = DEBUG', W / 2, 109, PALETTE.NEUTRAL, { align: 'center' });
   }
 }
 
@@ -151,9 +147,10 @@ function drawDebug(r: Renderer, m: Match, fps: number): void {
     `CATCH ${pct(m.debug.lastCatchP)} INT ${pct(m.debug.lastInterceptP)}`,
     `SAVE ${pct(m.debug.lastSaveP)} SPREAD ${m.debug.lastSpread === null ? '--' : m.debug.lastSpread.toFixed(2)}`,
     `PASS ${m.stats.catches}/${m.stats.passes} POST ${m.stats.posts} WIDE ${m.stats.wide} TO ${m.stats.turnovers}`,
+    `SHOTS ${m.stats.shots} SAVES ${m.stats.saves}`,
     `TIME X${m.timeScale().toFixed(1)}`,
   ];
-  const y0 = 100;
+  const y0 = 120;
   r.rect(0, y0 - 2, 132, lines.length * 7 + 3, 'rgba(0,0,0,0.6)');
   lines.forEach((l, i) => drawText(r.ctx, l, 2, y0 + i * 7, PALETTE.GOOD, { shadow: null }));
 }
