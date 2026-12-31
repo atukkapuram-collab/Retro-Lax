@@ -1,0 +1,50 @@
+# Tests, builds and publishes the game to GitHub Pages whenever main changes.
+# Pages serves the gh-pages branch. If a test or the build fails, the live site stays as it is.
+# To merge without publishing, put [skip pages] in the merge commit message.
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write # to push the build to gh-pages
+
+concurrency:
+  group: deploy-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Publish to gh-pages
+        if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip pages]')
+        run: |
+          test -s dist/index.html
+          git fetch --depth=1 origin gh-pages
+          git worktree add --detach ../pages FETCH_HEAD
+          cd ../pages
+          git rm -rq .
+          cp -r "$GITHUB_WORKSPACE/dist/." .
+          touch .nojekyll
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The site already has this build."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Deploy ${GITHUB_SHA::7}"
+          git -C "$GITHUB_WORKSPACE" push origin "$(git rev-parse HEAD):refs/heads/gh-pages"
