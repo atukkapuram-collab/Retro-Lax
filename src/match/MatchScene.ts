@@ -8,8 +8,8 @@ import { Controls } from './controls';
 import { Match } from './match';
 import { drawMatch } from './render';
 
-const TOUCH_HINTS = ['LEFT SIDE: DRAG TO MOVE', 'HOLD TEAMMATE, PULL BACK: PASS', 'IN RANGE, RIGHT SIDE: PULL TO SHOOT'];
-const MOUSE_HINTS = ['WASD / ARROWS: MOVE', 'DRAG FROM TEAMMATE: PASS', 'RIGHT-DRAG OR HOLD SPACE: SHOOT'];
+const TOUCH_HINTS = ['LEFT SIDE: DRAG TO MOVE', 'HOLD TEAMMATE, PULL BACK: PASS', 'IN RANGE: TOUCH THE GOAL TO SHOOT'];
+const MOUSE_HINTS = ['WASD / ARROWS: MOVE', 'DRAG FROM TEAMMATE: PASS', 'CLICK THE GOAL OR HOLD SPACE: SHOOT'];
 
 /** Milestone 1: the on-field prototype. */
 export class MatchScene implements Scene {
@@ -53,11 +53,12 @@ export class MatchScene implements Scene {
     const showRange = this.match.canShoot();
     drawHud(this.r, this.match, {
       fps,
+      time: this.time,
       debug: this.debug,
       paused: this.paused,
       joystick: this.controls.move ? { origin: this.controls.move.origin, cur: this.controls.move.cur } : null,
       hints: this.hintTime > 0 ? (touch ? TOUCH_HINTS : MOUSE_HINTS) : null,
-      rangeHint: showRange ? (touch ? 'SHOOT >' : 'IN RANGE') : null,
+      shootPrompt: showRange ? (touch ? 'TOUCH TO SHOOT' : 'CLICK TO SHOOT') : null,
     });
   }
 }

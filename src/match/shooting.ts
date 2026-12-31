@@ -13,17 +13,19 @@ import { GOAL_CENTER, GOAL_HALF_WIDTH, GOAL_LINE_Y } from './field';
 
 export { inShootingRange } from './field';
 
-/** Slingshot drag (canvas px) → reticle. Pull down = aim high, pull left = aim right. */
-export function slingshotToAim(dx: number, dy: number): FacePoint {
-  return {
-    u: clamp(-dx / SHOT.AIM_PX_PER_U, -SHOT.AIM_MAX_U, SHOT.AIM_MAX_U),
-    h: clamp(SHOT.AIM_DEFAULT_H + dy / SHOT.AIM_PX_PER_H, 0, SHOT.AIM_MAX_H),
-  };
+/** Keeps touch and drag aim inside the posts, so a finger just off the goal still shoots at it. */
+export function clampDragAim(f: FacePoint): FacePoint {
+  return { u: clamp(f.u, -SHOT.DRAG_MAX_U, SHOT.DRAG_MAX_U), h: clamp(f.h, SHOT.DRAG_MIN_H, SHOT.DRAG_MAX_H) };
 }
 
-/** Power fills with real hold time: 1 = full, above 1 = overcharge. */
+/** Drag started away from the goal view (canvas px) → reticle. It moves the same way as the finger. */
+export function dragToAim(dx: number, dy: number): FacePoint {
+  return clampDragAim({ u: dx / SHOT.AIM_PX_PER_U, h: SHOT.AIM_DEFAULT_H - dy / SHOT.AIM_PX_PER_H });
+}
+
+/** Power fills from TAP_POWER with real hold time: 1 = full, above 1 = overcharge. */
 export function shotPower(holdRealTime: number): number {
-  return Math.min(SHOT.MAX_CHARGE, Math.max(0, holdRealTime) / SHOT.CHARGE_TIME);
+  return Math.min(SHOT.MAX_CHARGE, SHOT.TAP_POWER + ((1 - SHOT.TAP_POWER) * Math.max(0, holdRealTime)) / SHOT.CHARGE_TIME);
 }
 
 export interface SpreadInput {

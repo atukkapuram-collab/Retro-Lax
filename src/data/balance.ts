@@ -79,6 +79,7 @@ export const MOVEMENT = {
 
 /* ───────────────────────────── Passing (PRD §2.3) ───────────────────────────── */
 export const PASS = {
+  PICK_RADIUS_IN_GOAL_PX: 7, // tighter radius for a teammate standing under the goal view
   PICK_RADIUS_PX: 16, // how close to a teammate a touch/click must start to begin a pass
   MAX_AIM_REAL_TIME: 2.0, // bullet-time aim window (real seconds), then the pass auto-releases
   LEAD_YD_PER_PX: 0.2, // slingshot: 1 px of pull moves the aim point this far (opposite way)
@@ -113,12 +114,16 @@ export const PASS = {
 
 /* ───────────────────────────── Shooting (PRD §2.4) ───────────────────────────── */
 export const SHOT = {
+  TAP_POWER: 0.4, // power of a quick tap; holding charges up from here
   CHARGE_TIME: 0.7, // real seconds to fill the power meter to 100%
   MAX_CHARGE: 1.5, // the meter keeps filling into an overcharge zone up to 150%
   MAX_AIM_REAL_TIME: 2.2, // auto-release after this long
-  AIM_PX_PER_U: 30, // slingshot: px of sideways pull to move the reticle a full post-to-center
-  AIM_PX_PER_H: 40, // slingshot: px of down/up pull to move the reticle a full goal height
-  AIM_DEFAULT_H: 0.5, // reticle height with no pull
+  AIM_PX_PER_U: 30, // drag started away from the goal view: px sideways to move the reticle center to post
+  AIM_PX_PER_H: 60, // same, px up/down to move the reticle a full goal height
+  DRAG_MAX_U: 0.95, // touch and drag aim always stays inside the posts (spread can still miss)
+  DRAG_MIN_H: 0.05,
+  DRAG_MAX_H: 0.95,
+  AIM_DEFAULT_H: 0.5, // reticle height before any drag
   AIM_MAX_U: 1.2, // you can aim a bit outside the posts
   AIM_MAX_H: 1.2,
   BASE_SPREAD: 0.3, // accuracy circle radius (yd on the goal face) before modifiers
@@ -169,6 +174,7 @@ export const GOALIE = {
   STICK_SIDE: 1, // +1 = stick on the goalie's right as seen by the shooter (u > 0); -1 flips it
   STICK_SIDE_BONUS: 0.08, // PRD: stick-side shots are easier to save. Set negative to reverse
   MAX_SAVE: 0.95,
+  BEATEN_GAP_YD: 0.5, // display only: after a goal the stick is drawn at least this far from the ball
 };
 
 /* ───────────────────────────── Defenders (PRD §3.6) ───────────────────────────── */
@@ -244,10 +250,11 @@ export const INPUT = {
 
 /* ───────────────────────────── HUD ───────────────────────────── */
 export const HUD = {
-  INSET_CX: 48, // center x of the goal close-up shown while aiming a shot (left, clear of the play)
-  INSET_BOTTOM: 94, // turf line of the close-up
-  INSET_PX_PER_YD: 26, // close-up zoom
+  INSET_CX: 160, // center x of the goal view used for shooting
+  INSET_BOTTOM: 138, // turf line of the close-up
+  INSET_PX_PER_YD: 50, // close-up zoom
   INSET_MARGIN: 10,
+  INSET_TOUCH_SLOP: 14, // touches this far outside the goal view still count as on it
   HINT_DURATION: 10, // seconds the control hints show
   POP_TIME: 1.2, // seconds a text pop lasts
 };

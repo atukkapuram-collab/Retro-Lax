@@ -28,6 +28,7 @@ import {
   clampToFrame,
   classifyOutcome,
   classifyShotType,
+  faceDistance,
   projectToFace,
   shotPathPoint,
   shotPower,
@@ -100,6 +101,19 @@ const TONE_COLOR: Record<Tone, string> = {
   neutral: PALETTE.NEUTRAL,
 };
 
+/** Where to draw the goalie's stick after a goal: never on the ball, or it would look like a save. */
+function beatenFace(face: FacePoint, ball: FacePoint): FacePoint {
+  if (faceDistance(face, ball) >= GOALIE.BEATEN_GAP_YD) return face;
+  return { u: ball.u + (ball.u > 0 ? -1 : 1) * (GOALIE.BEATEN_GAP_YD / (FIELD.GOAL_WIDTH / 2)), h: face.h };
+}
+
+/** The last shot, kept through the result pause so the HUD can show how it ended. */
+export interface ShotResult {
+  kind: 'GOAL' | 'SAVE' | 'WIDE';
+  final: FacePoint;
+  goalieFace: FacePoint;
+}
+
 export class Match {
   readonly rng: Rng;
   players: Player[] = [];
@@ -108,6 +122,7 @@ export class Match {
   state: 'LIVE' | 'RESULT' = 'LIVE';
   resultTimer = 0;
   lastResult: ResultKind | null = null;
+  shotResult: ShotResult | null = null;
   controlledId = '';
   aim: Aim | null = null;
   /** Joystick / keyboard direction, length 0..1. */
@@ -144,6 +159,7 @@ export class Match {
     this.state = 'LIVE';
     this.resultTimer = 0;
     this.lastResult = null;
+    this.shotResult = null;
     this.aim = null;
     this.history.clear();
     this.brains.clear();
@@ -677,6 +693,7 @@ export class Match {
       b.vel = scale(dir, s.speed * SHOT.WIDE_CARRY_SPEED_KEEP);
       b.vz = 0;
       this.stats.wide++;
+      this.shotResult = { kind: 'WIDE', final: s.final, goalieFace: s.goalieFace };
       this.pop('WIDE', 'neutral', true);
       this.endPlay('WIDE');
       return;
@@ -699,6 +716,8 @@ export class Match {
     if (this.rng.chance(p)) {
       this.giveBall(g);
       this.stats.saves++;
+      // Drawn with the stick on the ball, since that's what the save roll decided.
+      this.shotResult = { kind: 'SAVE', final: s.final, goalieFace: clampToFrame(s.final) };
       this.pop('SAVE!', 'bad', true);
       this.endPlay('SAVE');
     } else {
@@ -709,6 +728,7 @@ export class Match {
       b.vz = 0;
       this.stats.goals++;
       this.score.HOME++;
+      this.shotResult = { kind: 'GOAL', final: s.final, goalieFace: beatenFace(s.goalieFace, s.final) };
       this.pop('GOAL!', 'good', true);
       this.endPlay('GOAL');
     }

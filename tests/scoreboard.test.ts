@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CLOCK } from '../src/data/balance';
 import { Match } from '../src/match/match';
+import { faceDistance } from '../src/match/shooting';
 import { INSET_PANEL } from '../src/ui/inset';
 import { SCOREBOARD_H, formatClock } from '../src/ui/scoreboard';
 
@@ -63,6 +64,8 @@ describe('score and possession', () => {
       expect(m.score.HOME).toBe(m.stats.goals);
       expect(m.score.AWAY).toBe(0);
       if (m.lastResult === 'SAVE') expect(m.possession).toBe('AWAY');
+      if (m.state === 'RESULT') expect(m.shotResult?.kind).toBe(m.lastResult);
+      if (m.shotResult?.kind === 'GOAL') expect(faceDistance(m.shotResult.goalieFace, m.shotResult.final)).toBeGreaterThan(0.49);
       goals += m.stats.goals;
       saves += m.stats.saves;
     }

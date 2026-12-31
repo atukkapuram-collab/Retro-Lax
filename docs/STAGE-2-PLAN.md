@@ -25,6 +25,7 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 
 - [x] Face-off style scoreboard: slanted team banners, scores, quarter, game clock and pause
 - [x] Possession marker
+- [x] Big centered goal view: touch a spot, hold for power, drag to re-aim, with clear GOAL, SAVED and WIDE results
 - [ ] Shot clock, "CLEAR IT" prompt, and dodge and check prompts (added along with those features)
 
 **Done when:** you can tell at a glance who has the ball, the score, and what you can do next.
