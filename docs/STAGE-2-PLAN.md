@@ -88,8 +88,6 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 | Body up (on defense) | Hold the right side | Hold click or Space |
 | Lunge (on defense) | Swipe the right side | Drag or Shift |
 | Save | Swipe toward the ball | Drag, or Space while pushing that way |
-| Body check | Swipe on the right side | Q |
-| Switch defender | Tap a teammate | Tab |
 
 Moving, passing and shooting stay the same. Dodging and the defense controls are confirmed.
 
