@@ -31,6 +31,16 @@ export interface Player {
   mass: number;
   /** Defenders: which attacker they mark. */
   marksId: string | null;
+  /** Defenders: the poke in progress. Winding up is the warning; recovering is when they're slow. */
+  poke: { phase: 'WINDUP' | 'RECOVER'; time: number } | null;
+  pokeCooldown: number;
+  /** Defenders: how tempted they are to poke, and where they give in. */
+  exposure: number;
+  patience: number;
+  /** Seconds left stumbling after getting dodged. */
+  stun: number;
+  /** Seconds before this player can scoop a loose ball. */
+  scoopLock: number;
   /** Teammates: seconds left on the "!" call-for-ball icon. */
   callTimer: number;
   /** Teammates: currently cutting to the goal (drawn highlighted). */
@@ -126,6 +136,12 @@ export function createPlayers(defs: readonly PrototypePlayer[], jitter: () => nu
       radius: d.role === 'GOALIE' ? MOVEMENT.GOALIE_RADIUS : MOVEMENT.PLAYER_RADIUS,
       mass: d.role === 'GOALIE' ? MOVEMENT.GOALIE_MASS : d.role === 'DEF' ? DEFENDER.BODY_MASS : 1,
       marksId: d.marks ?? null,
+      poke: null,
+      pokeCooldown: 0,
+      exposure: 0,
+      patience: 1,
+      stun: 0,
+      scoopLock: 0,
       callTimer: 0,
       cutting: false,
     };

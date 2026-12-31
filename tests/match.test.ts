@@ -12,8 +12,9 @@ function run(m: Match, seconds: number, until?: () => boolean): void {
 }
 
 describe('Match (headless)', () => {
-  it('holding the ball keeps it until the shot clock runs out', () => {
+  it('unguarded, holding the ball keeps it until the shot clock runs out', () => {
     const m = new Match(1);
+    m.players = m.players.filter((p) => p.role !== 'DEF');
     run(m, 19);
     expect(m.state).toBe('LIVE');
     expect(m.carrier?.team).toBe('HOME');
@@ -25,6 +26,7 @@ describe('Match (headless)', () => {
   it('a shot from range ends in a result or a rebound, and is counted', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const m = new Match(seed);
+      m.players = m.players.filter((p) => p.role !== 'DEF');
       const c = m.carrier!;
       c.pos = { x: 30, y: 25 };
       expect(m.canShoot()).toBe(true);

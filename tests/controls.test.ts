@@ -33,8 +33,8 @@ describe('touch routing', () => {
 describe('shooting at the goal view', () => {
   const left = faceToInset({ u: -0.7, h: 0.8 });
 
-  it('touching either half of it shoots, but only in range', () => {
-    expect(routePointerDown(left, 'touch', 0, ctx)).toBe('SHOT');
+  it('either half of it is a side press in range: tap, slide or hold', () => {
+    expect(routePointerDown(left, 'touch', 0, ctx)).toBe('PASS');
     expect(routePointerDown(left, 'touch', 0, { ...ctx, canShoot: false })).toBe('MOVE');
   });
 
@@ -47,6 +47,7 @@ describe('shooting at the goal view', () => {
 /** Drives the real controls and match with scripted touches. */
 function rig(y = 26) {
   const m = new Match(1);
+  m.players = m.players.filter((p) => p.role !== 'DEF'); // gestures only: nobody pokes or blocks
   m.carrier!.pos = { x: 30, y };
   const c = new Controls();
   let queue: PointerEvt[] = [];
@@ -128,11 +129,24 @@ describe('press at the side: hold to shoot, slide to pass', () => {
     expect(g.m.ball.state).toBe('PASS');
   });
 
-  it('a quick tap does nothing', () => {
-    const g = rig();
+  it('a quick tap dodges, on the goal view too, and never shoots or passes', () => {
+    for (const [x, y] of [[280, 140], [200, 90]]) {
+      const g = rig();
+      g.down(x, y);
+      g.run(0.1);
+      g.up();
+      expect(g.m.dodging.time).toBeGreaterThan(0);
+      expect(g.m.ball.state).toBe('HELD');
+      expect(g.m.aim).toBeNull();
+    }
+  });
+
+  it('letting go after a longer hold out of range does nothing', () => {
+    const g = rig(45);
     g.down(280, 140);
-    g.run(0.1);
+    g.run(HOLD);
     g.up();
+    expect(g.m.dodging.time).toBe(0);
     expect(g.m.ball.state).toBe('HELD');
     expect(g.m.aim).toBeNull();
   });
@@ -158,23 +172,26 @@ describe('press at the side: hold to shoot, slide to pass', () => {
     expect(a.h).toBeCloseTo(SHOT.DRAG_MAX_H - 15 / SHOT.AIM_PX_PER_H);
   });
 
-  it('pressing the goal view shoots at that spot, and the fastest tap still has tap power', () => {
+  it('holding on the goal view shoots at that spot, starting from tap power', () => {
     const g = rig();
     const p = faceToInset({ u: 0.6, h: 0.3 });
     g.down(p.x, p.y);
+    g.run(INPUT.SHOT_HOLD_TIME);
+    while (g.m.aim?.kind !== 'SHOT') g.run(1 / 60);
     g.up();
     const s = g.m.ball.shot!;
     expect(s.aim.u).toBeCloseTo(0.6);
     expect(s.aim.h).toBeCloseTo(0.3);
-    expect(s.speed).toBeCloseTo(shotSpeed(SHOT.TAP_POWER, 7, s.type));
+    expect(s.speed).toBeGreaterThanOrEqual(shotSpeed(SHOT.TAP_POWER, 7, s.type));
+    expect(s.speed).toBeLessThan(shotSpeed(SHOT.TAP_POWER + 0.1, 7, s.type));
   });
 });
 
 describe('mouse routing', () => {
-  it('left-drag passes; clicking the goal or right-drag shoots', () => {
+  it('left button passes, dodges or shoots; right-drag shoots', () => {
     expect(routePointerDown({ x: 80, y: 100 }, 'mouse', 0, ctx)).toBe('PASS');
     expect(routePointerDown({ x: 200, y: 100 }, 'mouse', 2, ctx)).toBe('SHOT');
-    expect(routePointerDown({ x: 200, y: 100 }, 'mouse', 0, ctx)).toBe('SHOT');
+    expect(routePointerDown({ x: 200, y: 100 }, 'mouse', 0, ctx)).toBe('PASS');
     expect(routePointerDown({ x: 280, y: 100 }, 'mouse', 0, ctx)).toBe('PASS');
     expect(routePointerDown({ x: 280, y: 100 }, 'mouse', 0, { ...ctx, canPass: false, canShoot: false })).toBe('NONE');
   });

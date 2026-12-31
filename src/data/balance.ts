@@ -115,6 +115,10 @@ export const PASS = {
   INTERCEPT_AT_1: 0.12, // chance a Defense-1 defender gets a stick on a reachable pass
   INTERCEPT_AT_10: 0.45,
   PICK_OFF_SHARE: 0.4, // of successful interceptions, the share that are clean picks (else knock-downs)
+  JUMP_LAZY_SPEED: 12, // defenders leave their man to jump passes slower than this…
+  JUMP_RANGE: 4, // …if they can get to the ball within this distance
+  READ_BONUS: 0.25, // each earlier pass to the same player this possession: this much likelier to be picked off
+  READ_MAX: 2, // …up to this many
   RELEASE_GRACE: 0.12, // seconds after release before interceptions can happen
   KNOCKDOWN_SPEED_KEEP: 0.3,
   CATCH_RADIUS: 1.6, // ball must pass this close to the receiver for a catch roll
@@ -177,8 +181,8 @@ export const GOALIE = {
   REACTION_MULT_AT_1: 1.3, // × difficulty reaction time for Goaltending 1
   REACTION_MULT_AT_10: 0.7,
   READY_H: 0.45, // stick/body height on the goal face before reacting
-  REACT_SPEED_AT_1: 3.0, // yd/s the goalie can move across the goal face after reacting
-  REACT_SPEED_AT_10: 4.6,
+  REACT_SPEED_AT_1: 4.0, // yd/s the goalie can move across the goal face after reacting
+  REACT_SPEED_AT_10: 6.0,
   SAVE_AT_BODY: 0.9, // save chance when the ball arrives right where the goalie is
   REACH_YD: 0.7, // save chance falls to 0 at this distance on the goal face
   RATING_SAVE_AT_1: 0.85,
@@ -198,12 +202,77 @@ export const GOALIE = {
 export const DEFENDER = {
   REACTION_MULT_AT_1: 1.3, // × difficulty reaction time for Defense 1
   REACTION_MULT_AT_10: 0.7,
-  PRESS_DIST: 2.0, // distance goal-side of the ball carrier
+  CUSHION_FAR: 3.2, // space given to a moving ball carrier up the field
+  CUSHION_NEAR: 2.3, // same, near the goal
+  TIGHTEN_RANGE: 18, // "near" starts this far from the goal
+  STEP_UP_DIST: 2.0, // they step up this close on a carrier who stands around
+  SHADE_YD: 1.0, // how far they lean to the inside, leaving the outside open
+  SHADE_FULL_AT: 5, // full lean once the carrier is this far off the middle
+  BEATEN_BY: 0.4, // beaten once the carrier is this much closer to the goal
+  SLIDE_DELAY: 0.5, // a beaten defender's help leaves this much later
+  SLIDE_RANGE: 24, // help only comes when the carrier is this close to the goal
+  LOOSE_LEAD: 0.25, // chasing a loose ball, they aim this many seconds ahead of it
+  SLIDE_COOLDOWN: 2.5, // seconds between slides
   MARK_DIST: 2.4, // distance goal-side of an off-ball attacker
   BALL_SAG: 0.15, // off-ball defenders lean this fraction toward the ball
   SPEED_MULT: 0.95, // defenders run backwards-ish, a touch slower
-  BODY_MASS: 2.5, // attackers are 1. Higher = harder to bulldoze (dodges beat defenders in M2)
+  BODY_MASS: 1.6, // attackers are 1. Higher = harder to bulldoze
   CATCHUP_GAIN: 3, // how hard a defender closes the gap to their spot (per second). Higher = stickier
+};
+
+/* ───────────────────────────── Poke checks ───────────────────────────── */
+export const CHECK = {
+  RANGE: 2.9, // a defender this close (center to center) can start a poke
+  REACH: 2.7, // the poke only lands if the carrier is still this close when it comes
+  WINDUP: 0.45, // warning before the poke: the stick pulls back and flashes
+  WINDUP_SPEED: 0.6, // fraction of top speed while winding up
+  RECOVER: 0.55, // slowed this long after a poke
+  RECOVER_SPEED: 0.35,
+  COOLDOWN: 0.8, // seconds after recovering before they can poke again
+  // Patience: fills at these rates (per second) while in range, pokes when full.
+  RATE_STILL: 1.7,
+  RATE_HEAD_ON: 1.7, // running straight at them
+  RATE_MOVING: 0.6,
+  RATE_SHOOTING: 1.4, // added while the carrier winds up a shot
+  RATE_DECAY: 0.8, // drains this fast out of range
+  PATIENCE_MIN: 0.7, // each poke picks a new limit in here, so it can't be counted out
+  PATIENCE_MAX: 1.3,
+  STILL_SPEED: 0.35, // below this fraction of top speed counts as standing around
+  HEAD_ON_COS: 0.75, // how directly at them counts as head-on (1 = exactly)
+  HIT_AT_1: 0.55, // chance a poke in reach lands, Defense 1
+  HIT_AT_10: 0.95,
+  STICK_SKILL_SAVE: 0.25, // taken off by Stick Skill 10
+  HIT_STILL_MULT: 1.5,
+  HIT_MOVING_MULT: 0.65,
+  HIT_EXPOSED_MULT: 1.4, // right after a wasted dodge
+  HIT_MIN: 0.1,
+  HIT_MAX: 0.95,
+  BOT_SIDE_SHARE: 0.45, // of pokes that land, the share that pop out on the defender's side
+  POP_SPEED_MIN: 5, // how hard the ball is knocked away
+  POP_SPEED_MAX: 8,
+  POP_VZ: 2,
+  POP_ANGLE: 0.7, // ± radians of randomness
+  FUMBLE_TIME: 0.8, // the player who lost it needs this long before they can scoop it
+  POKER_FUMBLE_TIME: 0.4, // and the one who knocked it loose this long
+  // Shooting right at a defender who's between you and the goal can get blocked. Beat them first.
+  BLOCK_RANGE: 3, // they must be this close
+  BLOCK_COS: 0.65, // and this squarely in the way (1 = exactly)
+  BLOCK_AT_1: 0.5, // chance to block, Defense 1
+  BLOCK_AT_10: 0.8,
+  BLOCK_SPEED: 7, // how hard a blocked shot bounces back
+  BLOCK_ANGLE: 0.9, // ± radians of randomness
+};
+
+/* ───────────────────────────── Dodge ───────────────────────────── */
+export const DODGE = {
+  TIME: 0.28, // seconds of burst; pokes that come in this time miss
+  SPEED_MULT: 1.35, // × the carrier's top speed
+  COOLDOWN: 1.0,
+  EXPOSED_TIME: 0.7, // after a dodge that beat no poke, you're off balance this long: a nearby defender pokes right away
+  EXPOSED_SPEED: 0.7, // and you run at this fraction of your speed
+  STUMBLE: 1.0, // how long a defender is out after you dodge their poke
+  SLOWMO_TIME: 0.35, // real seconds
+  SLOWMO_SCALE: 0.4,
 };
 
 /* ───────────────────────────── Teammate AI (PRD §3.5) ───────────────────────────── */
@@ -263,6 +332,7 @@ export const INPUT = {
   JOYSTICK_RADIUS_PX: 18, // pull this far for full speed
   JOYSTICK_DEAD_ZONE: 0.15, // fraction of radius ignored
   SHOT_HOLD_TIME: 0.25, // in range, a press held still this long (real seconds) shoots instead of passing
+  TAP_TIME: 0.25, // a press let go sooner than this, without sliding, dodges
   PAUSE_BUTTON: { x: 298, y: 0, w: 22, h: 24 }, // right end of the scoreboard
 };
 

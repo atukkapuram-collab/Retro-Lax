@@ -1,7 +1,6 @@
 /**
- * Defender AI (PRD §3.6, M1 subset): man-to-man, goal-side, pressing the ball carrier.
+ * Defender AI (PRD §3.6): man-to-man, goal-side. Guarding the ball carrier is in checks.ts.
  * Defenders react to where things were `reaction` seconds ago, so they lag behind cuts.
- * No checks in M1 (those arrive in M2).
  */
 import { DEFENDER, DIFFICULTY } from '../../data/balance';
 import { add, lerp, lerpV, limit, norm, rating01, scale, sub, type Vec } from '../../core/vec';
@@ -61,9 +60,9 @@ export function defenderReaction(defense: number): number {
   return DIFFICULTY.defenderReaction * lerp(DEFENDER.REACTION_MULT_AT_1, DEFENDER.REACTION_MULT_AT_10, rating01(defense));
 }
 
-/** Goal-side of the man: tight on the ball carrier, a bit looser and sagging toward the ball otherwise. */
-export function defenderTarget(manPos: Vec, manHasBall: boolean, ballPos: Vec): Vec {
+/** Off the ball: goal-side of the man, sagging a little toward the ball. */
+export function markTarget(manPos: Vec, ballPos: Vec): Vec {
   const toGoal = norm(sub(GOAL_CENTER, manPos));
-  const t = add(manPos, scale(toGoal, manHasBall ? DEFENDER.PRESS_DIST : DEFENDER.MARK_DIST));
-  return manHasBall ? t : lerpV(t, ballPos, DEFENDER.BALL_SAG);
+  const t = add(manPos, scale(toGoal, DEFENDER.MARK_DIST));
+  return lerpV(t, ballPos, DEFENDER.BALL_SAG);
 }

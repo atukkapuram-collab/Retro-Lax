@@ -63,6 +63,7 @@ describe('3v3', () => {
       const m = new Match(seed);
       let streak = 0;
       run(m, 18, () => {
+        for (const d of m.defenders()) d.pokeCooldown = 9; // nobody takes the ball: this is about spacing
         const [a, b] = m.teammatesOf(m.carrier!);
         expect(a.cutting && b.cutting).toBe(false);
         n++;

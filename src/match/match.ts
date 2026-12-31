@@ -7,7 +7,7 @@
  * (GOAL / SAVE / WIDE / PICKED OFF / TURNOVER / OUT) → RESULT pause → the other team's ball.
  * Posts, drops and knock-downs keep the play LIVE as loose balls.
  */
-import { BALL, CLOCK, CPU_ATTACK, DEFENDER, DIFFICULTY, FIELD, GOALIE, HUD, PASS, PROTOTYPE, SHOT, TIME } from '../data/balance';
+import { BALL, CHECK, CLOCK, CPU_ATTACK, DEFENDER, DIFFICULTY, DODGE, FIELD, GOALIE, HUD, PASS, PROTOTYPE, SHOT, TEAMMATE, TIME } from '../data/balance';
 import { PALETTE } from '../data/palette';
 import { Rng } from '../core/rng';
 import { add, clamp, dist, len, limit, norm, rotate, scale, sub, vec, type Vec, type Vec3 } from '../core/vec';
@@ -38,7 +38,8 @@ import {
   shotSpeed,
   spreadRadius,
 } from './shooting';
-import { PositionHistory, defenderReaction, defenderTarget, pursue } from './ai/defender';
+import { PositionHistory, defenderReaction, markTarget, pursue } from './ai/defender';
+import { blockChance, carelessRate, containTarget, cushion, inShotLane, isBeaten, pokeChance, type CarrierRead } from './ai/checks';
 import { goalieHome, goalieReactionDelay, saveChance, stepFacePoint } from './ai/goalie';
 import { createTeammateBrain, teammateTarget, type TeammateBrain } from './ai/teammate';
 
@@ -90,6 +91,14 @@ export interface Stats {
   wide: number;
   posts: number;
   turnovers: number;
+  /** Balls lost to a poke. */
+  strips: number;
+  /** Times help defense came over. */
+  slides: number;
+  /** Shots blocked by a defender in the way. */
+  blocks: number;
+  /** Pokes dodged with good timing. */
+  ankles: number;
   passes: number;
   catches: number;
 }
@@ -175,7 +184,7 @@ export class Match {
   aim: Aim | null = null;
   /** Joystick / keyboard direction, length 0..1. */
   moveIntent: Vec = vec();
-  stats: Stats = { goals: 0, shots: 0, saves: 0, wide: 0, posts: 0, turnovers: 0, passes: 0, catches: 0 };
+  stats: Stats = { goals: 0, shots: 0, saves: 0, wide: 0, posts: 0, turnovers: 0, strips: 0, slides: 0, blocks: 0, ankles: 0, passes: 0, catches: 0 };
   score: Record<Team, number> = { HOME: 0, AWAY: 0 };
   /** Team whose ball it is (or last was, while it's loose). */
   possession: Team = 'HOME';
@@ -189,6 +198,16 @@ export class Match {
   clock = CLOCK.QUARTER_SECONDS;
   pops: Pop[] = [];
   debug: DebugInfo = { lastCatchP: null, lastSaveP: null, lastInterceptP: null, lastSpread: null };
+
+  /** Your dodge: burst time left, where to, and what's left of the cooldown and of being open after a wasted one. */
+  dodging = { time: 0, dir: vec(), cooldown: 0, exposed: 0 };
+  /** Who the last slide left open. */
+  leftOpenId: string | null = null;
+  private slowmo = 0;
+  private beatenFor = 0;
+  private slideCooldown = 0;
+  /** Passes thrown to each player this possession: defenders read repeats. */
+  private passesTo = new Map<string, number>();
 
   private history = new PositionHistory(1.5);
   private brains = new Map<string, TeammateBrain>();
@@ -217,6 +236,12 @@ export class Match {
     this.playTime = 0;
     this.shotClock = CLOCK.SHOT_CLOCK;
     this.aim = null;
+    this.dodging = { time: 0, dir: vec(), cooldown: 0, exposed: 0 };
+    this.leftOpenId = null;
+    this.slowmo = 0;
+    this.beatenFor = 0;
+    this.slideCooldown = 0;
+    this.passesTo.clear();
     this.history.clear();
     this.brains.clear();
     for (const p of this.homeAttackers()) this.brains.set(p.id, createTeammateBrain(this.rng, p.pos));
@@ -266,7 +291,8 @@ export class Match {
   }
 
   timeScale(): number {
-    if (!this.aim) return 1;
+    const drama = this.slowmo > 0 ? DODGE.SLOWMO_SCALE : 1;
+    if (!this.aim) return drama;
     return this.aim.kind === 'PASS' ? TIME.BULLET_SCALE_PASS : TIME.BULLET_SCALE_SHOT;
   }
 
@@ -321,6 +347,40 @@ export class Match {
     this.aim = null;
   }
 
+  /**
+   * Bursts the way you're pushing (or away from the defender if you aren't). Any time during a
+   * poke's warning, the defender stumbles. Used for nothing, it leaves you open for a moment.
+   */
+  dodge(): boolean {
+    const c = this.carrier;
+    if (!this.canPass() || !c || this.dodging.cooldown > 0) return false;
+    const d = this.nearest(this.defenders().filter((p) => p.stun <= 0), c.pos);
+    let dir = norm(this.moveIntent);
+    if (len(dir) === 0) {
+      // Sidestep: across the defender, on the side you're already on.
+      const to = d ? norm(sub(d.pos, c.pos)) : { x: 0, y: -1 };
+      const side = { x: -to.y, y: to.x };
+      dir = side.x * (c.pos.x - GOAL_CENTER.x) >= 0 ? side : scale(side, -1);
+    }
+    c.vel = scale(dir, maxSpeed(c, true) * DODGE.SPEED_MULT);
+    const beaten = this.defenders().filter(
+      (p) => p.poke?.phase === 'WINDUP' && dist(p.pos, c.pos) <= CHECK.RANGE,
+    );
+    this.dodging = { time: DODGE.TIME, dir, cooldown: DODGE.COOLDOWN, exposed: beaten.length ? 0 : DODGE.TIME + DODGE.EXPOSED_TIME };
+    for (const p of beaten) {
+      p.poke = null;
+      p.stun = DODGE.STUMBLE;
+      p.exposure = 0;
+      p.pokeCooldown = CHECK.COOLDOWN;
+    }
+    if (beaten.length) {
+      this.stats.ankles++;
+      this.slowmo = DODGE.SLOWMO_TIME;
+      this.pop('ANKLES!', 'good', true);
+    }
+    return true;
+  }
+
   /* ───────────── Previews for rendering ───────────── */
 
   /** Where the current pull would throw, and who would go for it. Null until the pull is long enough. */
@@ -369,17 +429,24 @@ export class Match {
     this.updatePops(realDt);
     this.updateClock(simDt);
     this.updateAim(realDt);
+    this.slowmo = Math.max(0, this.slowmo - realDt);
+    this.updateTimers(simDt);
 
     for (const p of this.players) p.desiredVel = vec();
     const ctrl = this.controlled;
     if (ctrl && this.state === 'LIVE') {
       ctrl.desiredVel = scale(limit(this.moveIntent, 1), maxSpeed(ctrl, this.carrier === ctrl));
+      if (this.dodging.time > 0) ctrl.desiredVel = scale(this.dodging.dir, this.topSpeed(ctrl, true));
+      // Thumb off the stick: go get a loose ball.
+      else if (this.ball.state === 'LOOSE' && len(this.moveIntent) === 0) {
+        ctrl.desiredVel = arrive(ctrl.pos, this.ball.pos, maxSpeed(ctrl, false));
+      }
     }
     this.updateAI(simDt);
 
     const carrier = this.carrier;
     for (const p of this.players) stepPlayer(p, simDt, this.topSpeed(p, p === carrier));
-    resolveCollisions(this.players);
+    resolveCollisions(this.players.filter((p) => p.stun <= 0)); // you run right by a stumbling defender
     for (const p of this.players) {
       p.pos = clampToField(p.pos, 0);
       if (p.role === 'ATT') p.pos = pushOutOfCrease(p.pos, p.radius);
@@ -407,7 +474,24 @@ export class Match {
   private topSpeed(p: Player, carrying: boolean): number {
     if (p.role === 'GOALIE') return GOALIE.MOVE_SPEED;
     const s = maxSpeed(p, carrying);
+    if (p.id === this.controlledId) {
+      if (this.dodging.time > 0) return s * DODGE.SPEED_MULT;
+      if (this.dodging.exposed > 0) return s * DODGE.EXPOSED_SPEED;
+    }
     return p.role === 'DEF' ? s * DEFENDER.SPEED_MULT : s;
+  }
+
+  private updateTimers(dt: number): void {
+    const g = this.dodging;
+    g.time = Math.max(0, g.time - dt);
+    g.cooldown = Math.max(0, g.cooldown - dt);
+    g.exposed = Math.max(0, g.exposed - dt);
+    this.slideCooldown = Math.max(0, this.slideCooldown - dt);
+    for (const p of this.players) {
+      p.stun = Math.max(0, p.stun - dt);
+      p.scoopLock = Math.max(0, p.scoopLock - dt);
+      if (!p.poke) p.pokeCooldown = Math.max(0, p.pokeCooldown - dt);
+    }
   }
 
   private updatePops(realDt: number): void {
@@ -560,12 +644,21 @@ export class Match {
 
     // Defenders: man-to-man with a reaction delay; the nearest one chases loose balls.
     const defChaser = loose ? this.nearest(defenders, ball.pos) : null;
+    if (this.state === 'LIVE' && carrier?.team === 'HOME') this.updateSlide(carrier, dt);
+    else for (const d of defenders) d.poke = null;
     for (const d of defenders) {
-      if (carrier === d) continue; // a defender holding the ball just stands (play is over)
+      if (carrier === d || d.stun > 0) continue; // a defender holding the ball just stands (play is over)
       const react = defenderReaction(d.ratings.defense);
       const top = this.topSpeed(d, false);
       if (defChaser === d) {
-        d.desiredVel = arrive(d.pos, this.history.delayed('ball', react * 0.5, this.time, ball.pos), top);
+        // Runs through the ball, not up to it: scrambles are a real race.
+        const seen = this.history.delayed('ball', react * 0.5, this.time, ball.pos);
+        d.desiredVel = scale(norm(sub(add(seen, scale(ball.vel, DEFENDER.LOOSE_LEAD)), d.pos)), top);
+        continue;
+      }
+      const lane = this.laneToJump(d, react, top);
+      if (lane) {
+        d.desiredVel = arrive(d.pos, lane, top);
         continue;
       }
       const man = this.player(d.marksId);
@@ -575,8 +668,18 @@ export class Match {
       const ballPos = this.history.delayed('ball', react, this.time, ball.pos);
       // Project the delayed sighting forward by the delay: they read the run, not the cut.
       const seen = add(manPos, scale(manVel, react));
-      const target = defenderTarget(seen, carrier === man, ballPos);
-      d.desiredVel = pursue(d.pos, target, manVel, top);
+      if (carrier !== man) {
+        d.desiredVel = pursue(d.pos, markTarget(seen, ballPos), manVel, top);
+        d.exposure = 0;
+        d.poke = null;
+        continue;
+      }
+      const target = containTarget(seen, cushion(seen, len(manVel) / maxSpeed(man, true)));
+      this.updatePoke(d, man, dt);
+      if (this.carrier !== man) continue; // knocked it loose
+      const pace = !d.poke ? 1 : d.poke.phase === 'WINDUP' ? CHECK.WINDUP_SPEED : CHECK.RECOVER_SPEED;
+      d.desiredVel = pursue(d.pos, target, manVel, top * pace);
+      if (d.poke) d.facing = norm(sub(man.pos, d.pos));
     }
 
     // Goalie.
@@ -589,6 +692,97 @@ export class Match {
       const seen = this.history.delayed('ball', goalieReactionDelay(g.ratings.goaltending), this.time, ball.pos);
       g.desiredVel = arrive(g.pos, goalieHome(seen), GOALIE.MOVE_SPEED);
     }
+  }
+
+  /** Help defense: once the ball carrier has beaten their defender for a beat, the nearest other one takes over. */
+  private updateSlide(carrier: Player, dt: number): void {
+    const beat = this.defenders().find((d) => d.marksId === carrier.id);
+    if (!beat) return;
+    const past = (beat.stun > 0 || isBeaten(beat.pos, carrier.pos)) && distToGoal(carrier.pos) < DEFENDER.SLIDE_RANGE;
+    this.beatenFor = past ? this.beatenFor + dt : 0;
+    if (this.beatenFor < DEFENDER.SLIDE_DELAY || this.slideCooldown > 0) return;
+    const help = this.nearest(this.defenders().filter((d) => d !== beat && d.stun <= 0), carrier.pos);
+    if (!help) return;
+    // They swap men, so whoever the helper left is open until the beaten one gets there.
+    const open = this.player(help.marksId);
+    beat.marksId = help.marksId;
+    help.marksId = carrier.id;
+    this.beatenFor = 0;
+    this.slideCooldown = DEFENDER.SLIDE_COOLDOWN;
+    this.stats.slides++;
+    this.leftOpenId = open?.id ?? null;
+    if (open) open.callTimer = TEAMMATE.CALL_DURATION;
+  }
+
+  private readCarrier(d: Player, c: Player): CarrierRead {
+    return {
+      vel: c.vel,
+      speed01: len(c.vel) / maxSpeed(c, true),
+      toDefender: sub(d.pos, c.pos),
+      shooting: this.aim?.kind === 'SHOT',
+    };
+  }
+
+  /** Patience, wind-up, poke, recovery. */
+  private updatePoke(d: Player, c: Player, dt: number): void {
+    const gap = dist(d.pos, c.pos);
+    if (d.poke) {
+      d.poke.time -= dt;
+      if (d.poke.time > 0) return;
+      if (d.poke.phase === 'RECOVER') {
+        d.poke = null;
+        return;
+      }
+      d.poke = { phase: 'RECOVER', time: CHECK.RECOVER };
+      d.pokeCooldown = CHECK.COOLDOWN;
+      if (gap > CHECK.REACH || this.dodging.time > 0) return;
+      const exposed = this.dodging.exposed > 0;
+      if (this.rng.chance(pokeChance(this.readCarrier(d, c), d.ratings.defense, c.ratings.stickSkill, exposed))) this.strip(d, c);
+      return;
+    }
+    if (gap > CHECK.RANGE) {
+      d.exposure = Math.max(0, d.exposure - CHECK.RATE_DECAY * dt);
+      return;
+    }
+    if (d.pokeCooldown > 0 || this.dodging.time > 0) return;
+    d.exposure += this.dodging.exposed > 0 ? d.patience : carelessRate(this.readCarrier(d, c)) * dt;
+    if (d.exposure < d.patience) return;
+    d.exposure = 0;
+    d.patience = this.rng.range(CHECK.PATIENCE_MIN, CHECK.PATIENCE_MAX);
+    d.poke = { phase: 'WINDUP', time: CHECK.WINDUP };
+  }
+
+  /** Knocks the ball loose from where it was, away from the poke, or sometimes back past the defender. */
+  private strip(d: Player, c: Player): void {
+    const away = norm(sub(c.pos, d.pos));
+    const dir = this.rng.chance(CHECK.BOT_SIDE_SHARE) ? scale(away, -1) : away;
+    const b = this.ball;
+    this.toLoose();
+    b.vel = scale(rotate(dir, this.rng.range(-CHECK.POP_ANGLE, CHECK.POP_ANGLE)), this.rng.range(CHECK.POP_SPEED_MIN, CHECK.POP_SPEED_MAX));
+    b.vz = CHECK.POP_VZ;
+    c.scoopLock = CHECK.FUMBLE_TIME;
+    d.scoopLock = CHECK.POKER_FUMBLE_TIME;
+    this.aim = null;
+    this.stats.strips++;
+    this.pop('STRIPPED!', 'bad', false);
+  }
+
+  private readsOn(receiverId: string): number {
+    return Math.min(PASS.READ_MAX, (this.passesTo.get(receiverId) ?? 1) - 1);
+  }
+
+  /** Where this defender can cut off a slow or predictable pass, or null to stay home. */
+  private laneToJump(d: Player, react: number, top: number): Vec | null {
+    const f = this.ball.pass;
+    if (this.ball.state !== 'PASS' || !f || f.age < react || f.rolled.has(d.id)) return null;
+    if (len(f.vel) >= PASS.JUMP_LAZY_SPEED && this.readsOn(f.receiverId) === 0) return null;
+    for (let t = 0.05; t < 3; t += 0.05) {
+      const p = trajectoryPoint(f.start, f.z0, f.vel, f.vz0, f.age + t);
+      if (p.z < 0) return null;
+      const gap = dist(d.pos, p);
+      if (p.z < PASS.STICK_REACH_Z && gap <= PASS.JUMP_RANGE && gap - PASS.INTERCEPT_RADIUS <= top * t) return { x: p.x, y: p.y };
+    }
+    return null;
   }
 
   /* ───────────── Ball ───────────── */
@@ -688,6 +882,7 @@ export class Match {
       rolled: new Set(),
       closest: Infinity,
     };
+    this.passesTo.set(recv.id, (this.passesTo.get(recv.id) ?? 0) + 1);
     this.stats.passes++;
   }
 
@@ -711,9 +906,9 @@ export class Match {
     // Interception: one roll per defender, only when the ball is low enough to reach.
     if (f.age > PASS.RELEASE_GRACE && b.z < PASS.STICK_REACH_Z) {
       for (const d of this.defenders()) {
-        if (f.rolled.has(d.id) || dist(d.pos, b.pos) > PASS.INTERCEPT_RADIUS) continue;
+        if (d.stun > 0 || f.rolled.has(d.id) || dist(d.pos, b.pos) > PASS.INTERCEPT_RADIUS) continue;
         f.rolled.add(d.id);
-        const ip = interceptChance(d.ratings.defense);
+        const ip = interceptChance(d.ratings.defense) * (1 + PASS.READ_BONUS * this.readsOn(f.receiverId));
         this.debug.lastInterceptP = ip;
         if (!this.rng.chance(ip)) continue;
         if (this.rng.chance(PASS.PICK_OFF_SHARE)) {
@@ -781,6 +976,12 @@ export class Match {
   private doShot(aim: ShotAim): void {
     const s = this.carrier;
     if (!s) return;
+    this.stats.shots++;
+    const blocker = this.shotBlocker(s);
+    if (blocker && this.rng.chance(blockChance(blocker.ratings.defense))) {
+      this.block(blocker, s);
+      return;
+    }
     const radius = this.currentSpread(s, aim.power);
     this.debug.lastSpread = radius;
     const aimPt: FacePoint = { u: aim.u, h: aim.h };
@@ -808,7 +1009,25 @@ export class Match {
       goalieFace: { u: clamp(projectToFace(sp, g.pos), -1, 1), h: GOALIE.READY_H },
       reactAt: goalieReactionDelay(g.ratings.goaltending),
     };
-    this.stats.shots++;
+  }
+
+  /** The defender squarely in the way of a shot, if there is one. */
+  shotBlocker(shooter: Player): Player | null {
+    const inWay = this.defenders().filter((d) => d.stun <= 0 && d.poke?.phase !== 'RECOVER' && inShotLane(d.pos, shooter.pos));
+    return this.nearest(inWay, shooter.pos);
+  }
+
+  private block(d: Player, s: Player): void {
+    const b = this.ball;
+    b.pos = { ...d.pos };
+    this.toLoose();
+    const back = rotate(norm(sub(s.pos, d.pos)), this.rng.range(-CHECK.BLOCK_ANGLE, CHECK.BLOCK_ANGLE));
+    b.vel = scale(back, CHECK.BLOCK_SPEED);
+    b.vz = CHECK.POP_VZ;
+    s.scoopLock = CHECK.FUMBLE_TIME;
+    d.scoopLock = CHECK.POKER_FUMBLE_TIME;
+    this.stats.blocks++;
+    this.pop('BLOCKED!', 'bad', false);
   }
 
   private updateShot(dt: number): void {
@@ -895,6 +1114,7 @@ export class Match {
     let best: Player | null = null;
     let bd = BALL.SCOOP_RADIUS;
     for (const p of this.players) {
+      if (p.stun > 0 || p.scoopLock > 0) continue;
       const d = dist(p.pos, b.pos);
       if (d < bd) {
         bd = d;
