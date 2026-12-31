@@ -3,10 +3,11 @@
  *
  * Touch layout (landscape, attacking left to right):
  *   - right half → pass: slide back like a slingshot, farther = longer and harder, release to throw
+ *     tap → dodge the way the joystick is pushing
  *     in shooting range, hold still instead → shot: keep holding for power, slide to aim, release to shoot
- *   - on the goal view, while in shooting range → shot at that spot right away
+ *     held on the goal view, the shot aims at that spot
  *   - left half → floating joystick
- * Mouse/keyboard: WASD/arrows move, left-drag passes, left-hold or right-drag shoots,
+ * Mouse/keyboard: WASD/arrows move, left-drag passes, left-click or E dodges, left-hold or right-drag shoots,
  * or hold Space to charge and aim with the mouse over the goal close-up.
  */
 import { CPU_ATTACK, DISPLAY, INPUT, PASS } from '../data/balance';
@@ -33,15 +34,13 @@ function inRect(p: Vec, r: RouteContext['pauseRect']): boolean {
 /** Decide what a new pointer press means. Pure, so it is unit-tested. */
 export function routePointerDown(p: Vec, kind: PointerKind, button: number, ctx: RouteContext): GestureKind {
   if (inRect(p, ctx.pauseRect)) return 'PAUSE';
-  const onGoal = ctx.canShoot && inRect(p, INSET_PANEL);
   if (kind === 'mouse') {
     if (button === 2) return ctx.canShoot ? 'SHOT' : 'NONE';
     if (button !== 0) return 'NONE';
-    if (onGoal) return 'SHOT';
     return ctx.canPass ? 'PASS' : 'NONE';
   }
-  if (onGoal) return 'SHOT';
-  if (p.x >= ctx.canvasW * INPUT.ACTION_ZONE_START) return ctx.canPass ? 'PASS' : 'NONE';
+  const onGoal = ctx.canShoot && inRect(p, INSET_PANEL);
+  if (onGoal || p.x >= ctx.canvasW * INPUT.ACTION_ZONE_START) return ctx.canPass ? 'PASS' : 'NONE';
   return 'MOVE';
 }
 
@@ -59,6 +58,8 @@ interface PassGesture {
   cur: Vec;
   /** The finger has slid, so this is a pass for good. Until then, holding still turns it into a shot. */
   slid: boolean;
+  /** Pressed on the goal view while in range: a shot would aim right there. */
+  onGoal: boolean;
 }
 
 /** Joystick drag → move vector of length 0..1. */
@@ -143,7 +144,7 @@ export class Controls {
         else if (m.playTime < CPU_ATTACK.TAP_GUARD && kind !== 'MOVE') continue;
         if (kind === 'PASS' && !this.pass && !this.shot && !this.spaceAiming) {
           // Measured from the press itself: a fast flick may already have moved on by now.
-          if (m.beginPassAim()) this.slidePass(m, { id: t.id, start: { ...t.start }, cur: { ...t.start }, slid: false }, t.pos);
+          if (m.beginPassAim()) this.slidePass(m, { id: t.id, start: { ...t.start }, cur: { ...t.start }, slid: false, onGoal: ctx.canShoot && inRect(t.start, INSET_PANEL) }, t.pos);
         } else if (kind === 'SHOT' && !this.pass && !this.shot && !this.spaceAiming) {
           if (m.beginShotAim()) this.aimShot(m, { id: t.id, start: { ...t.start }, direct: inRect(t.start, INSET_PANEL) }, t.pos);
         } else if (kind === 'MOVE' && this.move === null) {
@@ -162,8 +163,10 @@ export class Controls {
       } else {
         if (this.pass && t.id === this.pass.id) {
           this.slidePass(m, this.pass, t.pos);
+          const tap = !this.pass.slid && m.aim?.kind === 'PASS' && m.aim.realTime < INPUT.TAP_TIME;
           m.releasePass();
           this.pass = null;
+          if (tap) m.dodge();
         } else if (this.shot && t.id === this.shot.id) {
           this.aimShot(m, this.shot, t.pos);
           m.releaseShot();
@@ -178,7 +181,7 @@ export class Controls {
     const p = this.pass;
     if (p && !p.slid && !paused && m.aim?.kind === 'PASS' && m.aim.realTime >= INPUT.SHOT_HOLD_TIME && m.passToShot()) {
       this.pass = null;
-      this.aimShot(m, { id: p.id, start: { ...p.cur }, direct: false }, p.cur);
+      this.aimShot(m, { id: p.id, start: { ...p.cur }, direct: p.onGoal }, p.cur);
     }
 
     // Keyboard.
@@ -202,6 +205,7 @@ export class Controls {
         this.spaceAiming = true;
         this.interacted = true;
       }
+      if (pressed.has('KeyE')) m.dodge();
       if (this.spaceAiming && m.aim?.kind === 'SHOT' && input.hover) {
         const f = clampDragAim(insetToFace(input.hover));
         m.setShotAim(f.u, f.h);

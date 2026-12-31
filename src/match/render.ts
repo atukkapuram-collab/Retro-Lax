@@ -1,5 +1,5 @@
 /** Draws the field and everything on it with placeholder shapes. */
-import { BALL, DISPLAY, FIELD, PASS } from '../data/balance';
+import { BALL, CHECK, DISPLAY, DODGE, FIELD, PASS } from '../data/balance';
 import { PALETTE } from '../data/palette';
 import type { Camera } from '../core/camera';
 import type { Renderer } from '../core/renderer';
@@ -111,15 +111,47 @@ function drawPlayer(r: Renderer, m: Match, cam: Camera, p: Player, t: number): v
   const rad = Math.max(2, Math.round(p.radius * P));
   const color = p.role === 'GOALIE' ? PALETTE.GOALIE : p.team === 'HOME' ? PALETTE.HOME : PALETTE.AWAY;
 
+  // Stumbling: the body rocks and stars circle it.
+  if (p.stun > 0) {
+    const rock = Math.round(Math.sin(t * 22) * 2);
+    r.fillCircle(s.x + rock, s.y + 1, rad, color);
+    for (let i = 0; i < 3; i++) {
+      const a = t * 9 + (i * Math.PI * 2) / 3;
+      r.rect(s.x + Math.cos(a) * (rad + 2) - 1, s.y - rad - 2 + Math.sin(a) * 2, 2, 2, PALETTE.HIGHLIGHT);
+    }
+    return;
+  }
+
+  // Your dodge leaves ghosts behind.
+  if (p.id === m.controlledId && m.dodging.time > 0) {
+    for (let i = 3; i >= 1; i--) {
+      const g = cam.toScreen({ x: p.pos.x - m.dodging.dir.x * i * 0.8, y: p.pos.y - m.dodging.dir.y * i * 0.8 });
+      r.fillCircle(g.x, g.y, rad, `rgba(120,170,255,${((0.5 / i) * m.dodging.time) / DODGE.TIME})`);
+    }
+  }
+
   // Stick: from the body to the stick head (where a carried ball sits).
-  const head = cam.toScreen(carryPos(p), BALL.CARRY_Z);
-  r.line(s.x, s.y - 1, head.x, head.y, PALETTE.STICK);
+  let head = cam.toScreen(carryPos(p), BALL.CARRY_Z);
+  let stick = PALETTE.STICK;
+  if (p.poke) {
+    // Winding up, the stick pulls back and flashes. Then it jabs.
+    const windup = p.poke.phase === 'WINDUP';
+    const jab = !windup && p.poke.time > CHECK.RECOVER - 0.15;
+    const reach = windup ? -1.7 : jab ? 2.2 : 0.9;
+    head = cam.toScreen({ x: p.pos.x + p.facing.x * reach, y: p.pos.y + p.facing.y * reach }, BALL.CARRY_Z);
+    if (windup) {
+      stick = Math.floor(p.poke.time * 16) % 2 === 0 ? '#ffffff' : PALETTE.HIGHLIGHT;
+      r.strokeCircle(s.x, s.y, rad + 2, stick);
+      drawText(r.ctx, '!', s.x + 1, s.y - rad - 11, PALETTE.HIGHLIGHT, { align: 'center' });
+    }
+  }
+  r.line(s.x, s.y - 1, head.x, head.y, stick);
 
   r.fillCircle(s.x, s.y, rad, color);
   if (p.id === m.controlledId) r.strokeCircle(s.x, s.y, rad + 1, '#ffffff');
   if (p.cutting && Math.floor(t * 8) % 2 === 0) r.strokeCircle(s.x, s.y, rad + 2, PALETTE.HIGHLIGHT);
 
-  r.rect(head.x - 1, head.y - 1, 2, 2, PALETTE.STICK);
+  r.rect(head.x - 1, head.y - 1, p.poke ? 3 : 2, p.poke ? 3 : 2, stick);
 
   if (p.callTimer > 0) drawText(r.ctx, '!', s.x + 1, s.y - rad - 8, PALETTE.HIGHLIGHT, { align: 'center' });
 }

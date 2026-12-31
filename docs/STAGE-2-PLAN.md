@@ -27,7 +27,7 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 - [x] Possession marker
 - [x] Big centered goal view: hold still on the right side to shoot, slide to aim, hold for power, with clear GOAL, SAVED and WIDE results
 - [x] Shot clock
-- [ ] "CLEAR IT" prompt, and dodge and check prompts (added along with those features)
+- [ ] "CLEAR IT" prompt, and check prompts (added along with those features)
 
 **Done when:** you can tell at a glance who has the ball, the score, and what you can do next.
 
@@ -39,24 +39,27 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 - Three runners per team, with a choice of two teammates to pass to
 - Each bot guards one attacker and stays goal-side
 
-**Pokes**
-- Bots poke when you're careless: standing still, running straight into them, or holding the ball too long near them. Keep moving and you're mostly safe.
-- Every poke has a small visible warning first: the bot's stick pulls back and flashes for about 0.3 seconds *(proposed)*. Dodging or passing in that window beats it.
+**The mind game**
+- Your defender gives you space, guards the middle and leaves the outside open. Stand still and they step up on you.
+- Careless play tempts them to poke: standing still, running straight at them, or winding up a shot right in front of them. Keep moving and you're mostly safe.
+- Every poke has a visible warning first: the stick pulls back and flashes for 0.45 seconds. Dodge, pass or get out of reach to beat it.
 
 **Losing the ball**
-- A poke knocks the ball loose near the spot where it was hit, in the direction of the poke. It never just lands halfway between the two players.
-- On a lucky poke, the ball pops out on the bot's side, so the bot has the better chance at it. About 1 in 3 pokes that connect *(proposed)*.
-- Otherwise it's a real scramble. The nearest player on each team goes for it.
-
-**Slides**
-- When you beat your defender, the nearest bot slides over a beat late, after about 0.5 seconds *(proposed)*
-- Shoot in that window, or wait for the slide and pass to the teammate it left open
+- A poke knocks the ball loose near where it was hit. A bit under half the time it pops out on the bot's side.
+- Then it's a real scramble. The nearest player on each team goes for it. With your thumb off the joystick, your player chases it for you.
+- Shooting with a defender squarely in the way can get blocked, so beat them first.
+- Defenders leave their man to jump slow lobs, and passes to the same player over and over.
 
 **Dodges**
-- One button in the bottom right corner. You dodge in the direction your left thumb is pushing.
-- Tap for a split dodge: quick and low risk
-- Hold briefly for a roll dodge: beats your defender by more, but bad timing can cost you the ball
-- The button always wins over shooting, so a dodge never fires a shot
+- No button: tap the right side. You dodge in the direction your left thumb is pushing.
+- Time it to the poke and the defender stumbles for a second, in brief slow motion.
+- Dodge at nothing and you're slow and open for a moment, and a nearby defender pokes right away. There's a 1 second cooldown.
+
+**Slides**
+- When you beat your defender, the nearest bot slides over about half a second late and swaps men with them
+- Shoot in that window, or pass to the teammate the slide left open. They call for the ball with a "!"
+
+**Later:** a style for each defender, body checks (with playable defense), and changing plays.
 
 **When the other team has the ball** (until step 3)
 - A simulated attack shown as 3 or 4 quick actions, then the result: they score, miss, get saved or lose it, and you get the ball back
@@ -66,9 +69,9 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 **Build order**
 1. **Done:** 3v3 teams, with passing to either teammate
 2. **Done:** possession changes, shot clock and the simulated attack
-3. Pokes, warnings and loose balls
-4. Dodge button
-5. Slides, then tuning for a fair fight
+3. **Done:** pokes, warnings and loose balls
+4. **Done:** tap to dodge
+5. **Done:** slides, tuned with simulated players so a newcomer scores on about 3 of 10 possessions
 
 **Done when:** you can dodge a defender, draw a slide and hit the open teammate for a shot, and careless play gets punished.
 
@@ -86,13 +89,12 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 
 | Action | Touch | Keyboard |
 | --- | --- | --- |
-| Split dodge | Tap the dodge button | E |
-| Roll dodge | Hold the dodge button | Hold E |
-| Poke check | Tap the right side | E |
+| Dodge | Tap the right side | E |
+| Poke check (on defense) | Tap the right side | E |
 | Body check | Swipe on the right side | Q |
 | Switch defender | Tap a teammate | Tab |
 
-Moving, passing and shooting stay the same. The dodge button is confirmed; the defense controls are still proposals.
+Moving, passing and shooting stay the same. Dodging is confirmed; the defense controls are still proposals.
 
 **Later:** the goal is a very minimal HUD. Buttons are there to make things clear for now.
 

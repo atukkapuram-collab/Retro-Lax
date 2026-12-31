@@ -58,9 +58,8 @@ The player controls whoever has the ball on offense. The view is top-down at a s
 | --- | --- | --- |
 | Move ball carrier | Drag anywhere on the left half of the screen (floating virtual joystick) | WASD or arrow keys |
 | Pass | Press anywhere on the right half (off the goal view when in range), slide back like a slingshot, release | Click anywhere off the goal view, drag back, release |
-| Shoot | In range, press the right half and hold still for a moment, keep holding for power, slide to aim, release. Pressing the goal view shoots at that spot | Same with the left button, right-click drag, or Space to charge and mouse to aim |
-| Dodge | Swipe left or right on the right side | Q / E |
-| Roll dodge | Double-swipe | Shift + Q / E |
+| Shoot | In range, press the right half and hold still for a moment, keep holding for power, slide to aim, release. Holding on the goal view aims at that spot | Same with the left button, right-click drag, or Space to charge and mouse to aim |
+| Dodge | Tap the right side; goes the way the joystick is pushing | Left click or E |
 | Ground ball scoop | Tap when the prompt appears | F |
 | Pause | Pause button, top corner | Esc or P |
 
@@ -81,8 +80,8 @@ The player controls whoever has the ball on offense. The view is top-down at a s
 ### 2.4 Shooting
 
 1. The ball carrier must be inside shooting range (roughly 15 yards from goal, marked by a subtle arc).
-2. A large goal view sits in the center of the screen, faint when in range and solid while aiming. The player presses anywhere on the right half and holds still for 0.25 s; the press becomes a shot instead of a pass, and sliding then moves the reticle. Sliding first makes it a pass, and a quick tap does nothing. Pressing the goal view itself shoots at that spot.
-3. A quick tap on the goal view is a medium-power shot. A power meter fills as they hold and waits at 100% for 0.6 s. Holding longer overcharges: no extra speed, and a wider accuracy spread.
+2. A large goal view sits in the center of the screen, faint when in range and solid while aiming. The player presses anywhere on the right half and holds still for 0.25 s; the press becomes a shot instead of a pass, and sliding then moves the reticle. Sliding first makes it a pass, and a quick tap dodges. Holding on the goal view itself aims at that spot.
+3. A shot let go right away has medium power. A power meter fills as they hold and waits at 100% for 0.6 s. Holding longer overcharges: no extra speed, and a wider accuracy spread.
 4. **Accuracy spread**: a circle around the reticle, shrunk by the shooter's Accuracy rating and widened by power, movement and nearby defenders.
 5. **Shot types**: overhand (fast, high), sidearm (lower, curves slightly) and bounce shot (aim low; it skips off the turf and is harder for the goalie to read). The type is chosen automatically by where the player aims.
 6. **Goalie save**: the goalie reacts after a delay based on their rating. Corners and bounce shots beat the goalie more often. Shots on the goalie's stick side are easier to save.

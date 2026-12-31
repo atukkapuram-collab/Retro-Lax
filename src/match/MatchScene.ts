@@ -9,8 +9,8 @@ import { inShootingRange } from './field';
 import { Match } from './match';
 import { drawMatch } from './render';
 
-const TOUCH_HINTS = ['LEFT SIDE: DRAG TO MOVE', 'RIGHT SIDE: SLIDE BACK TO PASS', 'IN RANGE: HOLD STILL TO SHOOT'];
-const MOUSE_HINTS = ['WASD / ARROWS: MOVE', 'CLICK, DRAG BACK: PASS', 'IN RANGE, HOLD CLICK OR SPACE: SHOOT'];
+const TOUCH_HINTS = ['LEFT SIDE: DRAG TO MOVE', 'RIGHT SIDE: SLIDE BACK TO PASS', 'TAP RIGHT SIDE: DODGE A POKE', 'IN RANGE: HOLD STILL TO SHOOT'];
+const MOUSE_HINTS = ['WASD / ARROWS: MOVE', 'CLICK, DRAG BACK: PASS', 'CLICK OR E: DODGE A POKE', 'IN RANGE, HOLD CLICK OR SPACE: SHOOT'];
 
 /** Milestone 1: the on-field prototype. */
 export class MatchScene implements Scene {
