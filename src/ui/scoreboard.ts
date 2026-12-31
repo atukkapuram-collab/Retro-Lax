@@ -1,9 +1,9 @@
 /**
- * Face-off style scoreboard: two slanted team banners with big scores, the quarter and game
- * clock between them, and pause in the right corner.
+ * Face-off style scoreboard: two slanted team banners with big scores, the quarter, game
+ * clock and shot clock between them, and pause in the right corner.
  * It must stay above the goal close-up, which starts at INSET_PANEL.y.
  */
-import { DISPLAY, INPUT, TEAM_NAMES } from '../data/balance';
+import { CLOCK, DISPLAY, INPUT, TEAM_NAMES } from '../data/balance';
 import { PALETTE } from '../data/palette';
 import type { Renderer } from '../core/renderer';
 import type { Match } from '../match/match';
@@ -13,7 +13,9 @@ export const SCOREBOARD_H = 24;
 
 const CX = DISPLAY.WIDTH / 2;
 /** Half the width of the clock section at the top; it widens by 1 px every SLANT rows. */
-const CLOCK_HALF_W = 32;
+const CLOCK_HALF_W = 40;
+const GAME_CLOCK_CX = CX - 14;
+const SHOT_CLOCK_CX = CX + 24;
 const SLANT = 2;
 const EDGE_H = 2;
 
@@ -36,15 +38,22 @@ export function drawScoreboard(r: Renderer, m: Match): void {
   }
 
   drawText(ctx, TEAM_NAMES.HOME, 12, 7, PALETTE.TEXT, { scale: 2 });
-  drawText(ctx, String(m.score.HOME), 98, 4, PALETTE.TEXT, { scale: 3, align: 'center' });
-  drawText(ctx, String(m.score.AWAY), 222, 4, PALETTE.TEXT, { scale: 3, align: 'center' });
-  drawText(ctx, TEAM_NAMES.AWAY, 246, 7, PALETTE.TEXT, { scale: 2 });
+  drawText(ctx, String(m.score.HOME), 90, 4, PALETTE.TEXT, { scale: 3, align: 'center' });
+  drawText(ctx, String(m.score.AWAY), 228, 4, PALETTE.TEXT, { scale: 3, align: 'center' });
+  drawText(ctx, TEAM_NAMES.AWAY, 249, 7, PALETTE.TEXT, { scale: 2 });
 
   // Ball marker: who has possession.
-  r.rect(m.possession === 'HOME' ? 4 : 238, 10, 4, 4, PALETTE.BALL);
+  r.rect(m.possession === 'HOME' ? 4 : 243, 10, 4, 4, PALETTE.BALL);
 
-  drawText(ctx, `Q${m.quarter}`, CX, 2, PALETTE.HIGHLIGHT, { align: 'center' });
-  drawText(ctx, formatClock(m.clock), CX, 10, PALETTE.TEXT, { scale: 2, align: 'center' });
+  drawText(ctx, `Q${m.quarter}`, GAME_CLOCK_CX, 2, PALETTE.HIGHLIGHT, { align: 'center' });
+  drawText(ctx, formatClock(m.clock), GAME_CLOCK_CX, 10, PALETTE.TEXT, { scale: 2, align: 'center' });
+
+  // The shot clock only means something on your possession.
+  const ours = m.state === 'LIVE' || m.lastResult === 'SHOT CLOCK' && m.state === 'RESULT';
+  const left = Math.ceil(m.shotClock);
+  const color = !ours ? PALETTE.NEUTRAL : left <= CLOCK.SHOT_CLOCK_WARN ? PALETTE.BAD : PALETTE.HIGHLIGHT;
+  drawText(ctx, 'SHOT', SHOT_CLOCK_CX, 2, PALETTE.NEUTRAL, { align: 'center' });
+  drawText(ctx, ours ? String(left) : '--', SHOT_CLOCK_CX, 10, color, { scale: 2, align: 'center' });
 
   r.rect(pb.x, pb.y, pb.w, pb.h, PALETTE.BOARD_CELL);
   r.rect(pb.x + 7, pb.y + 7, 3, 10, PALETTE.TEXT);

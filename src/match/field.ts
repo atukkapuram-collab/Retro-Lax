@@ -1,5 +1,5 @@
 import { FIELD } from '../data/balance';
-import { add, clamp, dist, norm, scale, sub, type Vec } from '../core/vec';
+import { add, clamp, clamp01, dist, norm, rotate, scale, sub, type Vec } from '../core/vec';
 
 /** The attacked goal is at the small-y end of the field (drawn on the right of the screen). */
 export const GOAL_LINE_Y = FIELD.GOAL_LINE_FROM_END;
@@ -33,4 +33,20 @@ export function pushOutOfCrease(p: Vec, radius: number): Vec {
   if (d >= min) return p;
   const dir = d > 1e-6 ? norm(sub(p, GOAL_CENTER)) : { x: 0, y: 1 };
   return add(GOAL_CENTER, scale(dir, min));
+}
+
+/** Where to run next to reach `to` without getting stuck on the crease. */
+export function aroundCrease(from: Vec, to: Vec, radius: number): Vec {
+  const r = FIELD.CREASE_RADIUS + radius;
+  const path = sub(to, from);
+  const len2 = path.x * path.x + path.y * path.y;
+  if (len2 < 1e-6) return to;
+  const c = sub(GOAL_CENTER, from);
+  const nearest = add(from, scale(path, clamp01((c.x * path.x + c.y * path.y) / len2)));
+  if (distToGoal(nearest) >= r || distToGoal(to) < r) return to;
+  // Head for a point a bit further round the circle, on the side the target is closer to.
+  const a = sub(from, GOAL_CENTER);
+  const b = sub(to, GOAL_CENTER);
+  const side = a.x * b.y - a.y * b.x >= 0 ? 1 : -1;
+  return add(GOAL_CENTER, scale(rotate(norm(a), side * 0.7), r + 1.2));
 }

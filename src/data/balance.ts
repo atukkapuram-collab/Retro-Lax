@@ -34,6 +34,22 @@ export const CLOCK = {
   QUARTERS: 4,
   QUARTER_SECONDS: 180, // game-clock length of a quarter
   RATE: 1.5, // game-clock seconds per second of live play (slow-mo slows the clock too)
+  SHOT_CLOCK: 20, // seconds of live play to get a shot off
+  SHOT_CLOCK_WARN: 5, // turns red at this many seconds
+};
+
+/* ───────────────────────────── Simulated Team B attack (until you can play defense) ───────────────────────────── */
+export const CPU_ATTACK = {
+  MIN_TIME: 3, // real seconds it takes on screen
+  MAX_TIME: 5,
+  MIN_CLOCK: 15, // game-clock seconds it uses up
+  MAX_CLOCK: 30,
+  RESULT_TIME: 1.6, // real seconds the outcome shows
+  GOAL_CHANCE: 0.35, // before the difficulty boost
+  // How the other outcomes split up, as relative weights.
+  SAVE_WEIGHT: 4,
+  MISS_WEIGHT: 3,
+  TURNOVER_WEIGHT: 3,
 };
 
 /* ───────────────────────────── Teams ───────────────────────────── */
@@ -268,12 +284,17 @@ export const PROTOTYPE: { SEED: number; START_JITTER: number; PLAYERS: Prototype
   PLAYERS: [
     { id: 'A1', name: 'ACE', team: 'HOME', role: 'ATT', x: 30, y: 44, hasBall: true, ratings: { ...ATT_RATINGS } },
     { id: 'A2', name: 'BLAZE', team: 'HOME', role: 'ATT', x: 44, y: 28, ratings: { ...ATT_RATINGS, speed: 8, shotPower: 6 } },
+    { id: 'A3', name: 'DASH', team: 'HOME', role: 'ATT', x: 16, y: 28, ratings: { ...ATT_RATINGS, accuracy: 8, speed: 6 } },
     {
       id: 'D1', name: 'WALL', team: 'AWAY', role: 'DEF', x: 30, y: 41, marks: 'A1',
       ratings: { speed: 6, stickSkill: 5, shotPower: 3, accuracy: 4, defense: 6, goaltending: 1, faceoff: 2, stamina: 7 },
     },
     {
       id: 'D2', name: 'BRICK', team: 'AWAY', role: 'DEF', x: 42, y: 25, marks: 'A2',
+      ratings: { speed: 6, stickSkill: 5, shotPower: 3, accuracy: 4, defense: 6, goaltending: 1, faceoff: 2, stamina: 7 },
+    },
+    {
+      id: 'D3', name: 'STONE', team: 'AWAY', role: 'DEF', x: 18, y: 25, marks: 'A3',
       ratings: { speed: 6, stickSkill: 5, shotPower: 3, accuracy: 4, defense: 6, goaltending: 1, faceoff: 2, stamina: 7 },
     },
     {

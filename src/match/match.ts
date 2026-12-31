@@ -1,16 +1,18 @@
 /**
  * The on-field prototype, with no canvas code, so it can be unit-tested headless.
  *
+ * Team A is played live. When Team B gets the ball: CPU (simulated attack) → CPU_RESULT → your ball.
+ *
  * Flow: LIVE (you carry the ball; aiming a pass or shot slows time) → a terminal result
- * (GOAL / SAVE / WIDE / PICKED OFF / TURNOVER / OUT) → RESULT pause → reset the play.
+ * (GOAL / SAVE / WIDE / PICKED OFF / TURNOVER / OUT) → RESULT pause → the other team's ball.
  * Posts, drops and knock-downs keep the play LIVE as loose balls.
  */
-import { BALL, CLOCK, DEFENDER, FIELD, GOALIE, HUD, PASS, PROTOTYPE, SHOT, TIME } from '../data/balance';
+import { BALL, CLOCK, CPU_ATTACK, DEFENDER, DIFFICULTY, FIELD, GOALIE, HUD, PASS, PROTOTYPE, SHOT, TIME } from '../data/balance';
 import { PALETTE } from '../data/palette';
 import { Rng } from '../core/rng';
 import { add, clamp, dist, len, limit, norm, rotate, scale, sub, vec, type Vec, type Vec3 } from '../core/vec';
 import { createBall, createPlayers, type Ball, type FacePoint, type Player, type ShotType, type Team } from './entities';
-import { GOAL_CENTER, GOAL_LINE_Y, clampToField, distToGoal, inShootingRange, isInField, pushOutOfCrease } from './field';
+import { GOAL_CENTER, GOAL_LINE_Y, aroundCrease, clampToField, distToGoal, inShootingRange, isInField, pushOutOfCrease } from './field';
 import { arrive, carryPos, maxSpeed, resolveCollisions, stepLooseBall, stepPlayer } from './physics';
 import {
   catchChance,
@@ -39,7 +41,17 @@ import { PositionHistory, defenderReaction, defenderTarget, pursue } from './ai/
 import { goalieHome, goalieReactionDelay, saveChance, stepFacePoint } from './ai/goalie';
 import { createTeammateBrain, teammateTarget, type TeammateBrain } from './ai/teammate';
 
-export type ResultKind = 'GOAL' | 'SAVE' | 'WIDE' | 'PICKED OFF' | 'TURNOVER' | 'OUT';
+export type ResultKind = 'GOAL' | 'SAVE' | 'WIDE' | 'PICKED OFF' | 'TURNOVER' | 'OUT' | 'SHOT CLOCK';
+export type CpuOutcome = 'GOAL' | 'SAVE' | 'MISS' | 'TURNOVER';
+
+/** Team B's simulated possession. The outcome is rolled up front and revealed at the end. */
+export interface CpuAttack {
+  elapsed: number;
+  duration: number;
+  /** Game-clock seconds used per real second. */
+  clockRate: number;
+  outcome: CpuOutcome;
+}
 type Tone = 'good' | 'bad' | 'warn' | 'neutral';
 
 export interface Pop {
@@ -101,6 +113,13 @@ const TONE_COLOR: Record<Tone, string> = {
   neutral: PALETTE.NEUTRAL,
 };
 
+export function rollCpuOutcome(rng: Rng): CpuOutcome {
+  if (rng.chance(CPU_ATTACK.GOAL_CHANCE * (1 + DIFFICULTY.cpuSimBoost))) return 'GOAL';
+  const { SAVE_WEIGHT: s, MISS_WEIGHT: w, TURNOVER_WEIGHT: t } = CPU_ATTACK;
+  const roll = rng.range(0, s + w + t);
+  return roll < s ? 'SAVE' : roll < s + w ? 'MISS' : 'TURNOVER';
+}
+
 /** Where to draw the goalie's stick after a goal: never on the ball, or it would look like a save. */
 function beatenFace(face: FacePoint, ball: FacePoint): FacePoint {
   if (faceDistance(face, ball) >= GOALIE.BEATEN_GAP_YD) return face;
@@ -119,7 +138,7 @@ export class Match {
   players: Player[] = [];
   ball: Ball = createBall();
   time = 0;
-  state: 'LIVE' | 'RESULT' = 'LIVE';
+  state: 'LIVE' | 'RESULT' | 'CPU' | 'CPU_RESULT' = 'LIVE';
   resultTimer = 0;
   lastResult: ResultKind | null = null;
   shotResult: ShotResult | null = null;
@@ -129,9 +148,12 @@ export class Match {
   moveIntent: Vec = vec();
   stats: Stats = { goals: 0, shots: 0, saves: 0, wide: 0, posts: 0, turnovers: 0, passes: 0, catches: 0 };
   score: Record<Team, number> = { HOME: 0, AWAY: 0 };
-  /** Team that has, or last had, the ball. */
+  /** Team whose ball it is (or last was, while it's loose). */
   possession: Team = 'HOME';
   quarter = 1;
+  /** Seconds left to shoot. */
+  shotClock: number = CLOCK.SHOT_CLOCK;
+  cpu: CpuAttack | null = null;
   /** Game-clock seconds left in the quarter. */
   clock = CLOCK.QUARTER_SECONDS;
   pops: Pop[] = [];
@@ -160,6 +182,8 @@ export class Match {
     this.resultTimer = 0;
     this.lastResult = null;
     this.shotResult = null;
+    this.cpu = null;
+    this.shotClock = CLOCK.SHOT_CLOCK;
     this.aim = null;
     this.history.clear();
     this.brains.clear();
@@ -195,8 +219,8 @@ export class Match {
     return g;
   }
 
-  teammateOf(p: Player): Player | null {
-    return this.homeAttackers().find((a) => a.id !== p.id) ?? null;
+  teammatesOf(p: Player): Player[] {
+    return this.homeAttackers().filter((a) => a.id !== p.id);
   }
 
   canPass(): boolean {
@@ -216,10 +240,10 @@ export class Match {
 
   /* ───────────── Aiming API (called by controls) ───────────── */
 
-  beginPassAim(): boolean {
+  beginPassAim(receiverId: string): boolean {
     const c = this.carrier;
     if (!this.canPass() || !c) return false;
-    const mate = this.teammateOf(c);
+    const mate = this.teammatesOf(c).find((p) => p.id === receiverId);
     if (!mate) return false;
     this.aim = { kind: 'PASS', receiverId: mate.id, pull: vec(), realTime: 0 };
     return true;
@@ -317,9 +341,16 @@ export class Match {
     this.updateBall(simDt);
     this.recordHistory();
 
-    if (this.state === 'RESULT') {
+    if (this.state === 'LIVE') this.updateShotClock(simDt);
+    else if (this.state === 'CPU') this.updateCpuAttack(realDt);
+    else {
       this.resultTimer -= realDt;
-      if (this.resultTimer <= 0) this.resetPlay();
+      if (this.resultTimer > 0) return;
+      if (this.state === 'RESULT' && this.possession === 'AWAY') this.startCpuAttack();
+      else {
+        this.resetPlay();
+        this.pop('OUR BALL', 'good', false);
+      }
     }
   }
 
@@ -336,11 +367,50 @@ export class Match {
 
   /** Runs during live play only. The last quarter stops at 0:00: how a game ends isn't decided yet. */
   private updateClock(simDt: number): void {
-    if (this.state !== 'LIVE' || this.clock <= 0) return;
-    this.clock = Math.max(0, this.clock - simDt * CLOCK.RATE);
+    if (this.state === 'LIVE') this.runClock(simDt * CLOCK.RATE);
+  }
+
+  private runClock(seconds: number): void {
+    if (this.clock <= 0) return;
+    this.clock = Math.max(0, this.clock - seconds);
     if (this.clock > 0 || this.quarter >= CLOCK.QUARTERS) return;
     this.quarter++;
     this.clock = CLOCK.QUARTER_SECONDS;
+  }
+
+  /** Never cuts off a shot already in the air. */
+  private updateShotClock(simDt: number): void {
+    if (this.ball.state === 'SHOT') return;
+    this.shotClock = Math.max(0, this.shotClock - simDt);
+    if (this.shotClock > 0) return;
+    if (this.ball.state !== 'HELD') this.killBall();
+    this.stats.turnovers++;
+    this.pop('SHOT CLOCK', 'bad', true);
+    this.endPlay('SHOT CLOCK');
+  }
+
+  private startCpuAttack(): void {
+    const duration = this.rng.range(CPU_ATTACK.MIN_TIME, CPU_ATTACK.MAX_TIME);
+    this.state = 'CPU';
+    this.shotResult = null;
+    this.pops = [];
+    this.cpu = {
+      elapsed: 0,
+      duration,
+      clockRate: this.rng.range(CPU_ATTACK.MIN_CLOCK, CPU_ATTACK.MAX_CLOCK) / duration,
+      outcome: rollCpuOutcome(this.rng),
+    };
+  }
+
+  private updateCpuAttack(realDt: number): void {
+    const a = this.cpu;
+    if (!a) return;
+    a.elapsed += realDt;
+    this.runClock(realDt * a.clockRate);
+    if (a.elapsed < a.duration) return;
+    if (a.outcome === 'GOAL') this.score.AWAY++;
+    this.state = 'CPU_RESULT';
+    this.resultTimer = CPU_ATTACK.RESULT_TIME;
   }
 
   private updateAim(realDt: number): void {
@@ -397,6 +467,8 @@ export class Match {
     const defenders = this.defenders();
 
     // Home players the user isn't controlling.
+    // While a pass is in the air, everyone else spaces around the player it's going to.
+    const hub = ball.state === 'PASS' ? this.player(ball.pass?.receiverId ?? null) : carrier;
     const homeChaser = loose ? this.nearest(this.homeAttackers(), ball.pos) : null;
     for (const att of this.homeAttackers()) {
       if (att.id === this.controlledId) continue;
@@ -405,9 +477,13 @@ export class Match {
         target = ball.pass.target;
       } else if (loose && homeChaser === att) {
         target = ball.pos;
-      } else if (this.state === 'LIVE' && carrier && carrier.team === 'HOME') {
+      } else if (this.state === 'LIVE' && hub && hub.team === 'HOME') {
         const brain = this.brains.get(att.id);
-        if (brain) target = teammateTarget(brain, att, carrier, defenders, this.rng, dt);
+        const others = this.homeAttackers().filter((p) => p !== att && p !== hub);
+        const taken = others.map((p) => this.brains.get(p.id)?.spot ?? p.pos);
+        const otherCutting = others.some((p) => p.cutting);
+        if (brain) target = teammateTarget(brain, att, hub, defenders, this.rng, dt, { taken, otherCutting });
+        target = aroundCrease(att.pos, target, att.radius);
       } else {
         att.cutting = false;
       }
@@ -498,6 +574,14 @@ export class Match {
     b.vz = 0;
     b.z = BALL.CARRY_Z;
     b.pos = carryPos(p);
+  }
+
+  /** Stops the ball where it is: nobody can play it. */
+  private killBall(): void {
+    this.toLoose();
+    this.ball.state = 'DEAD';
+    this.ball.vel = vec();
+    this.ball.vz = 0;
   }
 
   private toLoose(): void {
@@ -695,7 +779,10 @@ export class Match {
       this.stats.wide++;
       this.shotResult = { kind: 'WIDE', final: s.final, goalieFace: s.goalieFace };
       this.pop('WIDE', 'neutral', true);
-      this.endPlay('WIDE');
+      // PRD §3.3: the team with the runner closest to where it goes out gets it, so backing up shots matters.
+      const out = dir.y < 0 ? add(b.pos, scale(dir, b.pos.y / -dir.y)) : b.pos;
+      const runner = this.nearest(this.players.filter((p) => p.role !== 'GOALIE'), out);
+      this.endPlay('WIDE', runner?.team ?? 'AWAY');
       return;
     }
 
@@ -706,6 +793,7 @@ export class Match {
       b.vz = SHOT.POST_REBOUND_VZ;
       b.pos = add(b.pos, scale(back, 0.3));
       this.stats.posts++;
+      this.shotClock = CLOCK.SHOT_CLOCK;
       this.pop('CLANK!', 'warn', true);
       return;
     }
@@ -783,8 +871,9 @@ export class Match {
     }
   }
 
-  private endPlay(kind: ResultKind): void {
+  private endPlay(kind: ResultKind, next: Team = 'AWAY'): void {
     this.state = 'RESULT';
+    this.possession = next;
     this.resultTimer = TIME.RESULT_PAUSE;
     this.lastResult = kind;
     this.aim = null;

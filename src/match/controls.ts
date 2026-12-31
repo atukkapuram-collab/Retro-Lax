@@ -22,7 +22,8 @@ export type GestureKind = 'PASS' | 'SHOT' | 'MOVE' | 'PAUSE' | 'NONE';
 
 export interface RouteContext {
   canvasW: number;
-  teammateScreen: Vec | null;
+  /** Where each teammate you could pass to is on screen. */
+  teammates: { id: string; pos: Vec }[];
   canPass: boolean;
   canShoot: boolean;
   pauseRect: { x: number; y: number; w: number; h: number };
@@ -34,14 +35,32 @@ function inRect(p: Vec, r: RouteContext['pauseRect']): boolean {
   return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 }
 
+function onGoalView(p: Vec, ctx: RouteContext): boolean {
+  // Near-misses count too, except on the left half with a free joystick: that's a thumb wanting to move.
+  const slopOk = ctx.moving || p.x >= ctx.canvasW * INPUT.SHOOT_ZONE_START;
+  return ctx.canShoot && inRect(p, slopOk ? INSET_TOUCH : INSET_PANEL);
+}
+
+/** The teammate a press at `p` would pass to: the closest one within reach. */
+export function pickTeammate(p: Vec, ctx: RouteContext): string | null {
+  if (!ctx.canPass) return null;
+  let best: string | null = null;
+  let bd = onGoalView(p, ctx) ? PASS.PICK_RADIUS_IN_GOAL_PX : PASS.PICK_RADIUS_PX;
+  for (const t of ctx.teammates) {
+    const d = dist(p, t.pos);
+    if (d <= bd) {
+      bd = d;
+      best = t.id;
+    }
+  }
+  return best;
+}
+
 /** Decide what a new pointer press means. Pure, so it is unit-tested. */
 export function routePointerDown(p: Vec, kind: PointerKind, button: number, ctx: RouteContext): GestureKind {
   if (inRect(p, ctx.pauseRect)) return 'PAUSE';
-  // Near-misses count too, except on the left half with a free joystick: that's a thumb wanting to move.
-  const slopOk = ctx.moving || p.x >= ctx.canvasW * INPUT.SHOOT_ZONE_START;
-  const onGoal = ctx.canShoot && inRect(p, slopOk ? INSET_TOUCH : INSET_PANEL);
-  const pick = onGoal ? PASS.PICK_RADIUS_IN_GOAL_PX : PASS.PICK_RADIUS_PX;
-  const nearMate = ctx.canPass && !!ctx.teammateScreen && dist(p, ctx.teammateScreen) <= pick;
+  const onGoal = onGoalView(p, ctx);
+  const nearMate = pickTeammate(p, ctx) !== null;
   if (kind === 'mouse') {
     if (button === 2) return ctx.canShoot ? 'SHOT' : 'NONE';
     if (button === 0 && nearMate) return 'PASS';
@@ -113,21 +132,23 @@ export class Controls {
           continue;
         }
         const c = m.carrier;
-        const mate = c && c.team === 'HOME' ? m.teammateOf(c) : null;
-        const kind = routePointerDown(t.pos, t.kind, t.button, {
+        const mates = c && c.team === 'HOME' ? m.teammatesOf(c) : [];
+        const ctx: RouteContext = {
           canvasW: DISPLAY.WIDTH,
-          teammateScreen: mate ? cam.toScreen(mate.pos) : null,
+          teammates: mates.map((p) => ({ id: p.id, pos: cam.toScreen(p.pos) })),
           canPass: m.canPass(),
           canShoot: m.canShoot(),
           pauseRect: INPUT.PAUSE_BUTTON,
           moving: this.move !== null,
-        });
+        };
+        const kind = routePointerDown(t.pos, t.kind, t.button, ctx);
         if (kind === 'PAUSE' || paused) {
           actions.togglePause = true;
           continue;
         }
         if (kind === 'PASS' && this.passId === null && this.shotId === null && !this.spaceAiming) {
-          if (m.beginPassAim()) {
+          const mateId = pickTeammate(t.pos, ctx);
+          if (mateId && m.beginPassAim(mateId)) {
             this.passId = t.id;
             this.passStart = { ...t.pos };
           }
