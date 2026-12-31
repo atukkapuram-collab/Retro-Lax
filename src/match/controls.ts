@@ -9,7 +9,7 @@
  * Mouse/keyboard: WASD/arrows move, left-drag from teammate passes, click or right-drag shoots,
  * or hold Space to charge and aim with the mouse over the goal close-up.
  */
-import { DISPLAY, INPUT, PASS } from '../data/balance';
+import { CPU_ATTACK, DISPLAY, INPUT, PASS } from '../data/balance';
 import { screenDirToWorld, type Camera } from '../core/camera';
 import type { Input, PointerKind } from '../core/input';
 import { dist, len, norm, scale, sub, vec, type Vec } from '../core/vec';
@@ -146,6 +146,9 @@ export class Controls {
           actions.togglePause = true;
           continue;
         }
+        // Team B's turn: any press moves it along. A left thumb still lands on the joystick, ready to run.
+        if (m.cpu) m.tapThrough();
+        else if (m.playTime < CPU_ATTACK.TAP_GUARD && kind !== 'MOVE') continue;
         if (kind === 'PASS' && this.passId === null && this.shotId === null && !this.spaceAiming) {
           const mateId = pickTeammate(t.pos, ctx);
           if (mateId && m.beginPassAim(mateId)) {
@@ -205,7 +208,9 @@ export class Controls {
     m.moveIntent = screenDirToWorld(kx || ky ? keyMove : this.move ? joystickVector(this.move.origin, this.move.cur) : vec());
 
     if (!paused) {
-      if (pressed.has('Space') && !this.spaceAiming && this.passId === null && this.shotId === null && m.beginShotAim()) {
+      if (m.cpu) {
+        if (pressed.has('Space') || pressed.has('Enter')) m.tapThrough();
+      } else if (pressed.has('Space') && !this.spaceAiming && this.passId === null && this.shotId === null && m.beginShotAim()) {
         this.spaceAiming = true;
         this.interacted = true;
       }

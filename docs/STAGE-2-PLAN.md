@@ -59,7 +59,8 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 - The button always wins over shooting, so a dodge never fires a shot
 
 **When the other team has the ball** (until step 3)
-- A simulated attack of 3 to 5 seconds *(proposed)*: they score, miss or lose it, then you get the ball back
+- A simulated attack shown as 3 or 4 quick actions, then the result: they score, miss, get saved or lose it, and you get the ball back
+- Tap to jump to the next action, or wait about a second and it moves on by itself
 - Team B's score starts to count
 
 **Build order**

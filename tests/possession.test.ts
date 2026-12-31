@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CLOCK, CPU_ATTACK, TEAMMATE } from '../src/data/balance';
+import { CLOCK, CPU_ATTACK, DISPLAY, TEAMMATE } from '../src/data/balance';
+import { textWidth } from '../src/ui/pixelFont';
 import { Rng } from '../src/core/rng';
 import { add, dist, limit, sub } from '../src/core/vec';
 import { aroundCrease, pushOutOfCrease } from '../src/match/field';
-import { Match, rollCpuOutcome } from '../src/match/match';
+import { cpuSteps, Match, rollCpuOutcome } from '../src/match/match';
 
 const DT = 1 / 60;
 
@@ -93,7 +94,7 @@ describe('possession', () => {
     expect(m.state).toBe('CPU');
     expect(m.canPass()).toBe(false);
     const before = m.score.AWAY;
-    run(m, CPU_ATTACK.MAX_TIME + 0.1, () => m.state === 'CPU_RESULT');
+    run(m, CPU_ATTACK.STEP_TIME * m.cpu!.steps.length + 0.1, () => m.state === 'CPU_RESULT');
     expect(m.state).toBe('CPU_RESULT');
     expect(m.score.AWAY - before).toBe(m.cpu!.outcome === 'GOAL' ? 1 : 0);
     run(m, 3, () => m.state === 'LIVE');
@@ -123,6 +124,39 @@ describe('possession', () => {
     run(m, 6, () => m.state === 'CPU_RESULT');
     expect(before - m.clock).toBeGreaterThanOrEqual(CPU_ATTACK.MIN_CLOCK - 1);
     expect(before - m.clock).toBeLessThanOrEqual(CPU_ATTACK.MAX_CLOCK + 1);
+  });
+
+  it('tapping goes one action at a time, then past the result to your ball', () => {
+    const m = matchAfter('GOAL', 0.8, 0.8);
+    run(m, 3, () => m.state === 'CPU');
+    const { steps, outcome } = m.cpu!;
+    const clock = m.clock;
+    const score = m.score.AWAY;
+    for (let i = 0; i < steps.length; i++) {
+      expect(m.state).toBe('CPU');
+      expect(m.cpu!.index).toBe(i);
+      m.tapThrough();
+    }
+    expect(m.state).toBe('CPU_RESULT');
+    expect(m.score.AWAY - score).toBe(outcome === 'GOAL' ? 1 : 0);
+    expect(clock - m.clock).toBeGreaterThanOrEqual(CPU_ATTACK.MIN_CLOCK - 0.01); // skipping doesn't save game clock
+    m.tapThrough();
+    run(m, 0.05);
+    expect(m.state).toBe('LIVE');
+    m.tapThrough(); // extra taps do nothing on your ball
+    expect(m.state).toBe('LIVE');
+  });
+
+  it('every action fits on the screen and never gives away a goal', () => {
+    const rng = new Rng(3);
+    const last = new Set<string>();
+    for (let i = 0; i < 500; i++) {
+      const steps = cpuSteps(rng, i % 2 ? 'GOAL' : 'SAVE');
+      for (const s of steps) expect(textWidth(s, 2)).toBeLessThan(DISPLAY.WIDTH - 8);
+      expect(new Set(steps).size).toBe(steps.length);
+      last.add(steps[steps.length - 1]);
+    }
+    expect(last.size).toBeLessThanOrEqual(3); // goals and saves share the same shot lines
   });
 
   it('Team B scores about as often as the balance file says', () => {

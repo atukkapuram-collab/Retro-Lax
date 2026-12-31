@@ -40,11 +40,13 @@ export const CLOCK = {
 
 /* ───────────────────────────── Simulated Team B attack (until you can play defense) ───────────────────────────── */
 export const CPU_ATTACK = {
-  MIN_TIME: 3, // real seconds it takes on screen
-  MAX_TIME: 5,
+  STEP_TIME: 0.9, // real seconds each action shows; a tap moves on right away
+  MIN_MIDDLE_STEPS: 1, // actions between bringing it up and the finish
+  MAX_MIDDLE_STEPS: 2,
   MIN_CLOCK: 15, // game-clock seconds it uses up
   MAX_CLOCK: 30,
-  RESULT_TIME: 1.6, // real seconds the outcome shows
+  RESULT_TIME: 1.6, // real seconds the outcome shows (a tap skips this too)
+  TAP_GUARD: 0.35, // after you get the ball back, ignore pass and shot presses this long, so leftover taps do nothing
   GOAL_CHANCE: 0.35, // before the difficulty boost
   // How the other outcomes split up, as relative weights.
   SAVE_WEIGHT: 4,

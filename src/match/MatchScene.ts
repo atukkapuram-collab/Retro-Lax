@@ -58,6 +58,7 @@ export class MatchScene implements Scene {
       paused: this.paused,
       joystick: this.controls.move ? { origin: this.controls.move.origin, cur: this.controls.move.cur } : null,
       hints: this.hintTime > 0 ? (touch ? TOUCH_HINTS : MOUSE_HINTS) : null,
+      touch,
       shootPrompt: showRange ? (touch ? 'TOUCH TO SHOOT' : 'CLICK TO SHOOT') : null,
     });
   }
