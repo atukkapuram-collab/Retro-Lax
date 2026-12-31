@@ -1,4 +1,4 @@
-/** Geometry of the big goal view ("inset") in the center of the screen: touch it to shoot. */
+/** Geometry of the big goal view ("inset") in the center of the screen: shows the aim, and can be pressed directly. */
 import { FIELD, HUD, SHOT } from '../data/balance';
 import { clamp, type Vec } from '../core/vec';
 import type { FacePoint } from '../match/entities';
@@ -13,15 +13,6 @@ export const INSET_PANEL = {
   y: INSET_TOP - HUD.INSET_MARGIN,
   w: INSET_FRAME_W + HUD.INSET_MARGIN * 2,
   h: INSET_FRAME_H + HUD.INSET_MARGIN * 2,
-};
-
-const SLOP = HUD.INSET_TOUCH_SLOP;
-/** Touches in here aim right where the finger is. A bit bigger than the panel. */
-export const INSET_TOUCH = {
-  x: INSET_PANEL.x - SLOP,
-  y: INSET_PANEL.y,
-  w: INSET_PANEL.w + SLOP * 2,
-  h: INSET_PANEL.h + SLOP,
 };
 
 export function faceToInset(f: FacePoint): Vec {

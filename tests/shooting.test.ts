@@ -44,6 +44,13 @@ describe('aim and power', () => {
     expect(shotPower(99)).toBe(SHOT.MAX_CHARGE);
   });
 
+  it('waits at 100% before overcharging', () => {
+    const full = SHOT.CHARGE_TIME + SHOT.FULL_HOLD_TIME;
+    expect(shotPower(full - 0.01)).toBeCloseTo(1);
+    expect(shotPower(full + 0.1)).toBeGreaterThan(1);
+    expect(shotPower(SHOT.MAX_AIM_REAL_TIME)).toBe(SHOT.MAX_CHARGE);
+  });
+
   it('more power means a faster shot', () => {
     expect(shotSpeed(1, 7, 'OVERHAND')).toBeGreaterThan(shotSpeed(0.3, 7, 'OVERHAND'));
     expect(shotSpeed(1, 10, 'OVERHAND')).toBeGreaterThan(shotSpeed(1, 1, 'OVERHAND'));

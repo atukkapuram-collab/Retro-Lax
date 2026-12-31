@@ -3,19 +3,19 @@
  *
  * Touch layout (landscape, attacking left to right):
  *   - right half → pass: slide back like a slingshot, farther = longer and harder, release to throw
- *   - on the goal view, while in shooting range → shot at that spot (drag to re-aim, hold for power)
+ *     in shooting range, hold still instead → shot: keep holding for power, slide to aim, release to shoot
+ *   - on the goal view, while in shooting range → shot at that spot right away
  *   - left half → floating joystick
- * Mouse/keyboard: WASD/arrows move, left-drag anywhere passes, click the goal view or right-drag shoots,
+ * Mouse/keyboard: WASD/arrows move, left-drag passes, left-hold or right-drag shoots,
  * or hold Space to charge and aim with the mouse over the goal close-up.
  */
-import { CPU_ATTACK, DISPLAY, INPUT } from '../data/balance';
+import { CPU_ATTACK, DISPLAY, INPUT, PASS } from '../data/balance';
 import { screenDirToWorld } from '../core/camera';
 import type { Input, PointerKind } from '../core/input';
 import { len, norm, scale, sub, vec, type Vec } from '../core/vec';
-import { INSET_PANEL, INSET_TOUCH, insetToFace } from '../ui/inset';
+import { INSET_PANEL, insetToFace } from '../ui/inset';
 import type { Match } from './match';
-import type { FacePoint } from './entities';
-import { clampDragAim, dragToAim } from './shooting';
+import { anchorDrag, clampDragAim, dragToAim } from './shooting';
 
 export type GestureKind = 'PASS' | 'SHOT' | 'MOVE' | 'PAUSE' | 'NONE';
 
@@ -24,24 +24,16 @@ export interface RouteContext {
   canPass: boolean;
   canShoot: boolean;
   pauseRect: { x: number; y: number; w: number; h: number };
-  /** A finger is already on the joystick, so another touch can't be meant for it. */
-  moving: boolean;
 }
 
 function inRect(p: Vec, r: RouteContext['pauseRect']): boolean {
   return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 }
 
-function onGoalView(p: Vec, ctx: RouteContext): boolean {
-  // Near-misses count too, except on the left half with a free joystick: that's a thumb wanting to move.
-  const slopOk = ctx.moving || p.x >= ctx.canvasW * INPUT.ACTION_ZONE_START;
-  return ctx.canShoot && inRect(p, slopOk ? INSET_TOUCH : INSET_PANEL);
-}
-
 /** Decide what a new pointer press means. Pure, so it is unit-tested. */
 export function routePointerDown(p: Vec, kind: PointerKind, button: number, ctx: RouteContext): GestureKind {
   if (inRect(p, ctx.pauseRect)) return 'PAUSE';
-  const onGoal = onGoalView(p, ctx);
+  const onGoal = ctx.canShoot && inRect(p, INSET_PANEL);
   if (kind === 'mouse') {
     if (button === 2) return ctx.canShoot ? 'SHOT' : 'NONE';
     if (button !== 0) return 'NONE';
@@ -53,13 +45,20 @@ export function routePointerDown(p: Vec, kind: PointerKind, button: number, ctx:
   return 'MOVE';
 }
 
-/**
- * Where a shot gesture aims. Started on the goal view: right under the finger. Started
- * anywhere else: from the middle, moving with the drag.
- */
-export function shotAim(start: Vec, cur: Vec): FacePoint {
-  if (inRect(start, INSET_TOUCH)) return clampDragAim(insetToFace(cur));
-  return dragToAim(cur.x - start.x, cur.y - start.y);
+/** A pointer aiming a shot. */
+interface ShotGesture {
+  id: number;
+  start: Vec;
+  /** Pressed on the goal view: aims right under the finger. Otherwise from the middle, moving with the drag. */
+  direct: boolean;
+}
+
+interface PassGesture {
+  id: number;
+  start: Vec;
+  cur: Vec;
+  /** The finger has slid, so this is a pass for good. Until then, holding still turns it into a shot. */
+  slid: boolean;
 }
 
 /** Joystick drag → move vector of length 0..1. */
@@ -79,23 +78,35 @@ export interface ControlActions {
 export class Controls {
   move: { id: number; origin: Vec; cur: Vec } | null = null;
   /** The slide that is aiming a pass: where it started and where the finger is now. */
-  pass: { id: number; start: Vec; cur: Vec } | null = null;
-  private shotId: number | null = null;
-  private shotStart: Vec = vec();
+  pass: PassGesture | null = null;
+  private shot: ShotGesture | null = null;
   private spaceAiming = false;
   /** True once the player has done anything (hides hints sooner). */
   interacted = false;
 
+  /** A press that hasn't slid yet: it may still become a shot. */
+  get undecided(): boolean {
+    return this.pass !== null && !this.pass.slid;
+  }
+
   reset(): void {
     this.move = null;
     this.pass = null;
-    this.shotId = null;
+    this.shot = null;
     this.spaceAiming = false;
   }
 
-  private slidePass(m: Match, pass: { id: number; start: Vec; cur: Vec }): void {
-    this.pass = pass;
-    m.setPassPull(screenDirToWorld(sub(pass.cur, pass.start)));
+  private slidePass(m: Match, pass: PassGesture, cur: Vec): void {
+    const pull = sub(cur, pass.start);
+    this.pass = { ...pass, cur: { ...cur }, slid: pass.slid || len(pull) >= PASS.MIN_PULL_PX };
+    m.setPassPull(screenDirToWorld(pull));
+  }
+
+  private aimShot(m: Match, shot: ShotGesture, cur: Vec): void {
+    if (!shot.direct) shot.start = anchorDrag(shot.start, cur);
+    const a = shot.direct ? clampDragAim(insetToFace(cur)) : dragToAim(cur.x - shot.start.x, cur.y - shot.start.y);
+    this.shot = shot;
+    m.setShotAim(a.u, a.h);
   }
 
   update(input: Input, m: Match, paused: boolean): ControlActions {
@@ -104,7 +115,7 @@ export class Controls {
     // A gesture whose aim ended on its own (auto-release, play over) stops steering anything.
     if (!m.aim) {
       this.pass = null;
-      this.shotId = null;
+      this.shot = null;
       this.spaceAiming = false;
     }
 
@@ -121,7 +132,6 @@ export class Controls {
           canPass: m.canPass(),
           canShoot: m.canShoot(),
           pauseRect: INPUT.PAUSE_BUTTON,
-          moving: this.move !== null,
         };
         const kind = routePointerDown(t.start, t.kind, t.button, ctx);
         if (kind === 'PAUSE' || paused) {
@@ -131,25 +141,18 @@ export class Controls {
         // Team B's turn: any press moves it along. A left thumb still lands on the joystick, ready to run.
         if (m.cpu) m.tapThrough();
         else if (m.playTime < CPU_ATTACK.TAP_GUARD && kind !== 'MOVE') continue;
-        if (kind === 'PASS' && !this.pass && this.shotId === null && !this.spaceAiming) {
+        if (kind === 'PASS' && !this.pass && !this.shot && !this.spaceAiming) {
           // Measured from the press itself: a fast flick may already have moved on by now.
-          if (m.beginPassAim()) this.slidePass(m, { id: t.id, start: { ...t.start }, cur: { ...t.pos } });
-        } else if (kind === 'SHOT' && !this.pass && this.shotId === null && !this.spaceAiming) {
-          if (m.beginShotAim()) {
-            this.shotId = t.id;
-            this.shotStart = { ...t.start };
-            const a = shotAim(this.shotStart, t.pos);
-            m.setShotAim(a.u, a.h);
-          }
+          if (m.beginPassAim()) this.slidePass(m, { id: t.id, start: { ...t.start }, cur: { ...t.start }, slid: false }, t.pos);
+        } else if (kind === 'SHOT' && !this.pass && !this.shot && !this.spaceAiming) {
+          if (m.beginShotAim()) this.aimShot(m, { id: t.id, start: { ...t.start }, direct: inRect(t.start, INSET_PANEL) }, t.pos);
         } else if (kind === 'MOVE' && this.move === null) {
           this.move = { id: t.id, origin: { ...t.pos }, cur: { ...t.pos } };
         }
       } else if (ev.type === 'move') {
-        if (this.pass && t.id === this.pass.id) this.slidePass(m, { ...this.pass, cur: { ...t.pos } });
-        else if (t.id === this.shotId) {
-          const a = shotAim(this.shotStart, t.pos);
-          m.setShotAim(a.u, a.h);
-        } else if (this.move && t.id === this.move.id) {
+        if (this.pass && t.id === this.pass.id) this.slidePass(m, this.pass, t.pos);
+        else if (this.shot && t.id === this.shot.id) this.aimShot(m, this.shot, t.pos);
+        else if (this.move && t.id === this.move.id) {
           this.move.cur = { ...t.pos };
           // Floating stick: drag the origin along when the finger goes past the rim.
           const d = sub(this.move.cur, this.move.origin);
@@ -158,18 +161,24 @@ export class Controls {
         }
       } else {
         if (this.pass && t.id === this.pass.id) {
-          this.slidePass(m, { ...this.pass, cur: { ...t.pos } });
+          this.slidePass(m, this.pass, t.pos);
           m.releasePass();
           this.pass = null;
-        } else if (t.id === this.shotId) {
-          const a = shotAim(this.shotStart, t.pos);
-          m.setShotAim(a.u, a.h);
+        } else if (this.shot && t.id === this.shot.id) {
+          this.aimShot(m, this.shot, t.pos);
           m.releaseShot();
-          this.shotId = null;
+          this.shot = null;
         } else if (this.move && t.id === this.move.id) {
           this.move = null;
         }
       }
+    }
+
+    // Held still long enough in range: it's a shot, aimed from wherever the finger is now.
+    const p = this.pass;
+    if (p && !p.slid && !paused && m.aim?.kind === 'PASS' && m.aim.realTime >= INPUT.SHOT_HOLD_TIME && m.passToShot()) {
+      this.pass = null;
+      this.aimShot(m, { id: p.id, start: { ...p.cur }, direct: false }, p.cur);
     }
 
     // Keyboard.
@@ -189,12 +198,12 @@ export class Controls {
     if (!paused) {
       if (m.cpu) {
         if (pressed.has('Space') || pressed.has('Enter')) m.tapThrough();
-      } else if (pressed.has('Space') && !this.spaceAiming && !this.pass && this.shotId === null && m.beginShotAim()) {
+      } else if (pressed.has('Space') && !this.spaceAiming && !this.pass && !this.shot && m.beginShotAim()) {
         this.spaceAiming = true;
         this.interacted = true;
       }
       if (this.spaceAiming && m.aim?.kind === 'SHOT' && input.hover) {
-        const f = insetToFace(input.hover);
+        const f = clampDragAim(insetToFace(input.hover));
         m.setShotAim(f.u, f.h);
       }
       if (released.has('Space') && this.spaceAiming) {

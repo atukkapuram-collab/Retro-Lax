@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { INPUT } from '../src/data/balance';
+import { CPU_ATTACK, INPUT, SHOT } from '../src/data/balance';
+import type { Input, PointerEvt, PointerTrack } from '../src/core/input';
+import { Match, type ShotAim } from '../src/match/match';
+import { shotSpeed } from '../src/match/shooting';
 import { faceToInset, INSET_PANEL } from '../src/ui/inset';
-import { joystickVector, routePointerDown, shotAim, type RouteContext } from '../src/match/controls';
+import { joystickVector, routePointerDown, Controls, type RouteContext } from '../src/match/controls';
 
 const ctx: RouteContext = {
   canvasW: 320,
   canPass: true,
   canShoot: true,
   pauseRect: INPUT.PAUSE_BUTTON,
-  moving: false,
 };
 
 describe('touch routing', () => {
@@ -36,33 +38,135 @@ describe('shooting at the goal view', () => {
     expect(routePointerDown(left, 'touch', 0, { ...ctx, canShoot: false })).toBe('MOVE');
   });
 
-  it('aims under the finger and follows it across', () => {
-    const right = faceToInset({ u: 0.6, h: 0.3 });
-    expect(shotAim(left, left).u).toBeCloseTo(-0.7);
-    expect(shotAim(left, left).h).toBeCloseTo(0.8);
-    expect(shotAim(left, right).u).toBeCloseTo(0.6);
-    expect(shotAim(left, right).h).toBeCloseTo(0.3);
+  it('a press just beside it is a side press, not a shot at the post', () => {
+    expect(routePointerDown({ x: INSET_PANEL.x + INSET_PANEL.w + 4, y: 90 }, 'touch', 0, ctx)).toBe('PASS');
+    expect(routePointerDown({ x: INSET_PANEL.x - 4, y: 90 }, 'touch', 0, ctx)).toBe('MOVE');
+  });
+});
+
+/** Drives the real controls and match with scripted touches. */
+function rig(y = 26) {
+  const m = new Match(1);
+  m.carrier!.pos = { x: 30, y };
+  const c = new Controls();
+  let queue: PointerEvt[] = [];
+  let track: PointerTrack | null = null;
+  const input = {
+    drain: () => queue.splice(0),
+    takePressed: () => new Set<string>(),
+    takeReleased: () => new Set<string>(),
+    keysDown: new Set<string>(),
+    hover: null,
+    touchCount: () => 1,
+  } as unknown as Input;
+  const frame = () => {
+    c.update(input, m, false);
+    m.step(m.timeScale() / 60, 1 / 60);
+  };
+  const run = (seconds: number) => {
+    for (let i = 0; i < Math.round(seconds * 60); i++) frame();
+  };
+  run(CPU_ATTACK.TAP_GUARD + 0.1);
+  m.carrier!.pos = { x: 30, y };
+  return {
+    m,
+    run,
+    down(x: number, y: number) {
+      track = { id: 1, kind: 'touch', button: 0, start: { x, y }, pos: { x, y }, startTime: 0 };
+      queue.push({ type: 'down', track });
+    },
+    move(x: number, y: number) {
+      track!.pos = { x, y };
+      queue.push({ type: 'move', track: track! });
+      frame();
+    },
+    up() {
+      queue.push({ type: 'up', track: track! });
+      frame();
+    },
+  };
+}
+const HOLD = INPUT.SHOT_HOLD_TIME + 0.05;
+
+describe('press at the side: hold to shoot, slide to pass', () => {
+  it('holding still in range becomes a shot that fires on release', () => {
+    const g = rig();
+    g.down(280, 140);
+    g.run(HOLD);
+    expect(g.m.aim).toMatchObject({ kind: 'SHOT', u: 0, h: SHOT.AIM_DEFAULT_H });
+    g.move(282, 139); // still a shot once sliding to aim
+    g.move(300, 125);
+    const { u, h } = g.m.aim as ShotAim;
+    expect(u).toBeCloseTo(20 / SHOT.AIM_PX_PER_U);
+    expect(h).toBeCloseTo(SHOT.AIM_DEFAULT_H + 15 / SHOT.AIM_PX_PER_H);
+    g.up();
+    expect(g.m.ball.shot?.aim).toEqual({ u, h });
   });
 
-  it('a touch just off it still aims inside the posts on that side', () => {
-    const p = { x: INSET_PANEL.x + INSET_PANEL.w + 8, y: 90 };
-    expect(routePointerDown(p, 'touch', 0, ctx)).toBe('SHOT');
-    const a = shotAim(p, p);
-    expect(a.u).toBeGreaterThan(0.7);
-    expect(a.u).toBeLessThan(1);
+  it('a small wobble while holding still shoots, aimed at the middle', () => {
+    const g = rig();
+    g.down(280, 140);
+    g.move(283, 141);
+    g.run(HOLD);
+    expect(g.m.aim).toMatchObject({ kind: 'SHOT', u: 0 });
   });
 
-  it('just off the left side, it moves unless the joystick is already held', () => {
-    const p = { x: INSET_PANEL.x - 6, y: 90 };
-    expect(routePointerDown(p, 'touch', 0, ctx)).toBe('MOVE');
-    expect(routePointerDown(p, 'touch', 0, { ...ctx, moving: true })).toBe('SHOT');
+  it('sliding first is a pass, even if the finger comes back and waits', () => {
+    const g = rig();
+    g.down(280, 140);
+    g.move(265, 140);
+    g.run(HOLD);
+    expect(g.m.aim?.kind).toBe('PASS');
+    g.move(280, 140);
+    g.run(HOLD);
+    expect(g.m.aim?.kind).toBe('PASS');
+    g.up();
+    expect(g.m.ball.state).toBe('HELD');
+    g.down(280, 140);
+    g.move(250, 140);
+    g.up();
+    expect(g.m.ball.state).toBe('PASS');
   });
 
-  it('a drag from farther away starts in the middle and moves with the finger', () => {
-    const p = { x: 280, y: 140 };
-    expect(shotAim(p, p).u).toBeCloseTo(0);
-    expect(shotAim(p, { x: 262, y: 140 }).u).toBeLessThan(0);
-    expect(shotAim(p, { x: 280, y: 125 }).h).toBeGreaterThan(0.5);
+  it('a quick tap does nothing', () => {
+    const g = rig();
+    g.down(280, 140);
+    g.run(0.1);
+    g.up();
+    expect(g.m.ball.state).toBe('HELD');
+    expect(g.m.aim).toBeNull();
+  });
+
+  it('holding out of range never shoots', () => {
+    const g = rig(45);
+    g.down(280, 140);
+    g.run(HOLD * 2);
+    expect(g.m.aim?.kind).toBe('PASS');
+    g.up();
+    expect(g.m.ball.state).toBe('HELD');
+  });
+
+  it('turning back after sliding far past the post re-aims right away', () => {
+    const g = rig();
+    g.down(250, 140);
+    g.run(HOLD);
+    g.move(310, 60);
+    expect(g.m.aim).toMatchObject({ u: SHOT.DRAG_MAX_U, h: SHOT.DRAG_MAX_H });
+    g.move(295, 75);
+    const a = g.m.aim as ShotAim;
+    expect(a.u).toBeCloseTo(SHOT.DRAG_MAX_U - 15 / SHOT.AIM_PX_PER_U);
+    expect(a.h).toBeCloseTo(SHOT.DRAG_MAX_H - 15 / SHOT.AIM_PX_PER_H);
+  });
+
+  it('pressing the goal view shoots at that spot, and the fastest tap still has tap power', () => {
+    const g = rig();
+    const p = faceToInset({ u: 0.6, h: 0.3 });
+    g.down(p.x, p.y);
+    g.up();
+    const s = g.m.ball.shot!;
+    expect(s.aim.u).toBeCloseTo(0.6);
+    expect(s.aim.h).toBeCloseTo(0.3);
+    expect(s.speed).toBeCloseTo(shotSpeed(SHOT.TAP_POWER, 7, s.type));
   });
 });
 

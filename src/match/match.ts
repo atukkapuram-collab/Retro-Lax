@@ -292,8 +292,16 @@ export class Match {
 
   beginShotAim(): boolean {
     if (!this.canShoot()) return false;
-    this.aim = { kind: 'SHOT', u: 0, h: SHOT.AIM_DEFAULT_H, realTime: 0, power: 0 };
+    this.aim = { kind: 'SHOT', u: 0, h: SHOT.AIM_DEFAULT_H, realTime: 0, power: shotPower(0) };
     return true;
+  }
+
+  /** Turns a pass aim into a shot: the player held still instead of sliding. */
+  passToShot(): boolean {
+    const c = this.carrier;
+    if (this.aim?.kind !== 'PASS' || this.state !== 'LIVE' || !c || !inShootingRange(c.pos)) return false;
+    this.aim = null;
+    return this.beginShotAim();
   }
 
   setShotAim(u: number, h: number): void {

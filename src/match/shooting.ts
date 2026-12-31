@@ -23,9 +23,20 @@ export function dragToAim(dx: number, dy: number): FacePoint {
   return clampDragAim({ u: dx / SHOT.AIM_PX_PER_U, h: SHOT.AIM_DEFAULT_H - dy / SHOT.AIM_PX_PER_H });
 }
 
-/** Power fills from TAP_POWER with real hold time: 1 = full, above 1 = overcharge. */
+/** Moves a drag's start along once the finger passes the aim limits, so turning back re-aims at once. */
+export function anchorDrag(start: Vec, cur: Vec): Vec {
+  const x = SHOT.DRAG_MAX_U * SHOT.AIM_PX_PER_U;
+  const up = (SHOT.DRAG_MAX_H - SHOT.AIM_DEFAULT_H) * SHOT.AIM_PX_PER_H;
+  const down = (SHOT.AIM_DEFAULT_H - SHOT.DRAG_MIN_H) * SHOT.AIM_PX_PER_H;
+  return { x: clamp(start.x, cur.x - x, cur.x + x), y: clamp(start.y, cur.y - down, cur.y + up) };
+}
+
+/** Power fills from TAP_POWER with real hold time: 1 = full, where it waits a moment, above 1 = overcharge. */
 export function shotPower(holdRealTime: number): number {
-  return Math.min(SHOT.MAX_CHARGE, SHOT.TAP_POWER + ((1 - SHOT.TAP_POWER) * Math.max(0, holdRealTime)) / SHOT.CHARGE_TIME);
+  const t = Math.max(0, holdRealTime);
+  const rate = (1 - SHOT.TAP_POWER) / SHOT.CHARGE_TIME;
+  const over = Math.max(0, t - SHOT.CHARGE_TIME - SHOT.FULL_HOLD_TIME);
+  return Math.min(SHOT.MAX_CHARGE, SHOT.TAP_POWER + rate * Math.min(t, SHOT.CHARGE_TIME) + rate * over);
 }
 
 export interface SpreadInput {
