@@ -1,0 +1,760 @@
+/**
+ * The on-field prototype, with no canvas code, so it can be unit-tested headless.
+ *
+ * Flow: LIVE (you carry the ball; aiming a pass or shot slows time) → a terminal result
+ * (GOAL / SAVE / WIDE / PICKED OFF / TURNOVER / OUT) → RESULT pause → reset the play.
+ * Posts, drops and knock-downs keep the play LIVE as loose balls.
+ */
+import { BALL, DEFENDER, FIELD, GOALIE, HUD, PASS, PROTOTYPE, SHOT, TIME } from '../data/balance';
+import { PALETTE } from '../data/palette';
+import { Rng } from '../core/rng';
+import { add, clamp, dist, len, limit, norm, rotate, scale, sub, vec, type Vec, type Vec3 } from '../core/vec';
+import { createBall, createPlayers, type Ball, type FacePoint, type Player, type ShotType } from './entities';
+import { GOAL_CENTER, GOAL_LINE_Y, clampToField, distToGoal, inShootingRange, isInField, pushOutOfCrease } from './field';
+import { arrive, carryPos, maxSpeed, resolveCollisions, stepLooseBall, stepPlayer } from './physics';
+import {
+  catchChance,
+  interceptChance,
+  passAimPoint,
+  passErrorRadius,
+  passPull01,
+  passSpeed,
+  solvePassTrajectory,
+  trajectoryPoint,
+} from './passing';
+import {
+  applySpread,
+  buildShotPath,
+  clampToFrame,
+  classifyOutcome,
+  classifyShotType,
+  projectToFace,
+  shotPathPoint,
+  shotPower,
+  shotSpeed,
+  spreadRadius,
+} from './shooting';
+import { PositionHistory, defenderReaction, defenderTarget, pursue } from './ai/defender';
+import { goalieHome, goalieReactionDelay, saveChance, stepFacePoint } from './ai/goalie';
+import { createTeammateBrain, teammateTarget, type TeammateBrain } from './ai/teammate';
+
+export type ResultKind = 'GOAL' | 'SAVE' | 'WIDE' | 'PICKED OFF' | 'TURNOVER' | 'OUT';
+type Tone = 'good' | 'bad' | 'warn' | 'neutral';
+
+export interface Pop {
+  text: string;
+  color: string;
+  ttl: number;
+  life: number;
+  big: boolean;
+}
+
+export interface PassAim {
+  kind: 'PASS';
+  receiverId: string;
+  /** Drag vector in canvas px. */
+  pull: Vec;
+  realTime: number;
+}
+
+export interface ShotAim {
+  kind: 'SHOT';
+  u: number;
+  h: number;
+  realTime: number;
+  power: number;
+}
+
+export type Aim = PassAim | ShotAim;
+
+export interface Stats {
+  goals: number;
+  shots: number;
+  saves: number;
+  wide: number;
+  posts: number;
+  turnovers: number;
+  passes: number;
+  catches: number;
+}
+
+export interface DebugInfo {
+  lastCatchP: number | null;
+  lastSaveP: number | null;
+  lastInterceptP: number | null;
+  lastSpread: number | null;
+}
+
+export interface ShotPreview {
+  aim: FacePoint;
+  spread: number;
+  power: number;
+  type: ShotType;
+  goalieFace: FacePoint;
+}
+
+const TONE_COLOR: Record<Tone, string> = {
+  good: PALETTE.GOOD,
+  bad: PALETTE.BAD,
+  warn: PALETTE.WARN,
+  neutral: PALETTE.NEUTRAL,
+};
+
+export class Match {
+  readonly rng: Rng;
+  players: Player[] = [];
+  ball: Ball = createBall();
+  time = 0;
+  state: 'LIVE' | 'RESULT' = 'LIVE';
+  resultTimer = 0;
+  lastResult: ResultKind | null = null;
+  controlledId = '';
+  aim: Aim | null = null;
+  /** Joystick / keyboard direction, length 0..1. */
+  moveIntent: Vec = vec();
+  stats: Stats = { goals: 0, shots: 0, saves: 0, wide: 0, posts: 0, turnovers: 0, passes: 0, catches: 0 };
+  pops: Pop[] = [];
+  debug: DebugInfo = { lastCatchP: null, lastSaveP: null, lastInterceptP: null, lastSpread: null };
+
+  private history = new PositionHistory(1.5);
+  private brains = new Map<string, TeammateBrain>();
+
+  constructor(seed: number = PROTOTYPE.SEED) {
+    this.rng = new Rng(seed);
+    this.resetPlay();
+  }
+
+  /* ───────────── Setup ───────────── */
+
+  resetPlay(): void {
+    const j = PROTOTYPE.START_JITTER;
+    this.players = createPlayers(PROTOTYPE.PLAYERS, () => this.rng.range(-j, j));
+    this.ball = createBall();
+    const starterId = PROTOTYPE.PLAYERS.find((p) => p.hasBall)?.id;
+    const carrier = this.players.find((p) => p.id === starterId) ?? this.players[0];
+    carrier.facing = norm(sub(GOAL_CENTER, carrier.pos));
+    this.giveBall(carrier);
+    this.controlledId = carrier.id;
+    this.state = 'LIVE';
+    this.resultTimer = 0;
+    this.lastResult = null;
+    this.aim = null;
+    this.history.clear();
+    this.brains.clear();
+    for (const p of this.homeAttackers()) this.brains.set(p.id, createTeammateBrain(this.rng, p.pos));
+  }
+
+  /* ───────────── Queries ───────────── */
+
+  player(id: string | null): Player | null {
+    if (!id) return null;
+    return this.players.find((p) => p.id === id) ?? null;
+  }
+
+  get carrier(): Player | null {
+    return this.ball.state === 'HELD' ? this.player(this.ball.ownerId) : null;
+  }
+
+  get controlled(): Player | null {
+    return this.player(this.controlledId);
+  }
+
+  homeAttackers(): Player[] {
+    return this.players.filter((p) => p.team === 'HOME');
+  }
+
+  defenders(): Player[] {
+    return this.players.filter((p) => p.role === 'DEF');
+  }
+
+  goalie(): Player {
+    const g = this.players.find((p) => p.role === 'GOALIE');
+    if (!g) throw new Error('no goalie');
+    return g;
+  }
+
+  teammateOf(p: Player): Player | null {
+    return this.homeAttackers().find((a) => a.id !== p.id) ?? null;
+  }
+
+  canPass(): boolean {
+    const c = this.carrier;
+    return this.state === 'LIVE' && !this.aim && !!c && c.team === 'HOME';
+  }
+
+  canShoot(): boolean {
+    const c = this.carrier;
+    return this.canPass() && !!c && inShootingRange(c.pos);
+  }
+
+  timeScale(): number {
+    if (!this.aim) return 1;
+    return this.aim.kind === 'PASS' ? TIME.BULLET_SCALE_PASS : TIME.BULLET_SCALE_SHOT;
+  }
+
+  /* ───────────── Aiming API (called by controls) ───────────── */
+
+  beginPassAim(): boolean {
+    const c = this.carrier;
+    if (!this.canPass() || !c) return false;
+    const mate = this.teammateOf(c);
+    if (!mate) return false;
+    this.aim = { kind: 'PASS', receiverId: mate.id, pull: vec(), realTime: 0 };
+    return true;
+  }
+
+  setPassPull(pull: Vec): void {
+    if (this.aim?.kind === 'PASS') this.aim.pull = { ...pull };
+  }
+
+  releasePass(): void {
+    if (this.aim?.kind !== 'PASS') return;
+    const aim = this.aim;
+    this.aim = null;
+    this.doPass(aim);
+  }
+
+  beginShotAim(): boolean {
+    if (!this.canShoot()) return false;
+    this.aim = { kind: 'SHOT', u: 0, h: SHOT.AIM_DEFAULT_H, realTime: 0, power: 0 };
+    return true;
+  }
+
+  setShotAim(u: number, h: number): void {
+    if (this.aim?.kind !== 'SHOT') return;
+    this.aim.u = clamp(u, -SHOT.AIM_MAX_U, SHOT.AIM_MAX_U);
+    this.aim.h = clamp(h, 0, SHOT.AIM_MAX_H);
+  }
+
+  releaseShot(): void {
+    if (this.aim?.kind !== 'SHOT') return;
+    const aim = this.aim;
+    this.aim = null;
+    this.doShot(aim);
+  }
+
+  cancelAim(): void {
+    this.aim = null;
+  }
+
+  /* ───────────── Previews for rendering ───────────── */
+
+  passPreview(): { points: Vec3[]; target: Vec } | null {
+    if (this.aim?.kind !== 'PASS') return null;
+    const c = this.carrier;
+    const r = this.player(this.aim.receiverId);
+    if (!c || !r) return null;
+    const pull01 = passPull01(this.aim.pull);
+    const target = clampToField(passAimPoint(r.pos, this.aim.pull), 0.5);
+    const start = carryPos(c);
+    const tr = solvePassTrajectory(start, PASS.RELEASE_Z, target, PASS.CATCH_Z, passSpeed(pull01, c.ratings.accuracy));
+    const points: Vec3[] = [];
+    const n = 16;
+    for (let i = 0; i <= n; i++) points.push(trajectoryPoint(start, PASS.RELEASE_Z, tr.vel, tr.vz, (tr.time * i) / n));
+    return { points, target };
+  }
+
+  shotPreview(): ShotPreview | null {
+    if (this.aim?.kind !== 'SHOT') return null;
+    const c = this.carrier;
+    if (!c) return null;
+    return {
+      aim: { u: this.aim.u, h: this.aim.h },
+      spread: this.currentSpread(c, this.aim.power),
+      power: this.aim.power,
+      type: classifyShotType(this.aim.h),
+      goalieFace: { u: clamp(projectToFace(carryPos(c), this.goalie().pos), -1, 1), h: GOALIE.READY_H },
+    };
+  }
+
+  /* ───────────── Simulation ───────────── */
+
+  /** simDt is scaled by bullet time; realDt is not (used for aim timers and pauses). */
+  step(simDt: number, realDt: number): void {
+    this.time += simDt;
+    this.updatePops(realDt);
+    this.updateAim(realDt);
+
+    for (const p of this.players) p.desiredVel = vec();
+    const ctrl = this.controlled;
+    if (ctrl && this.state === 'LIVE') {
+      ctrl.desiredVel = scale(limit(this.moveIntent, 1), maxSpeed(ctrl, this.carrier === ctrl));
+    }
+    this.updateAI(simDt);
+
+    const carrier = this.carrier;
+    for (const p of this.players) stepPlayer(p, simDt, this.topSpeed(p, p === carrier));
+    resolveCollisions(this.players);
+    for (const p of this.players) {
+      p.pos = clampToField(p.pos, 0);
+      if (p.role === 'ATT') p.pos = pushOutOfCrease(p.pos, p.radius);
+    }
+    this.faceDuringAim();
+
+    this.updateBall(simDt);
+    this.recordHistory();
+
+    if (this.state === 'RESULT') {
+      this.resultTimer -= realDt;
+      if (this.resultTimer <= 0) this.resetPlay();
+    }
+  }
+
+  private topSpeed(p: Player, carrying: boolean): number {
+    if (p.role === 'GOALIE') return GOALIE.MOVE_SPEED;
+    const s = maxSpeed(p, carrying);
+    return p.role === 'DEF' ? s * DEFENDER.SPEED_MULT : s;
+  }
+
+  private updatePops(realDt: number): void {
+    for (const p of this.pops) p.ttl -= realDt;
+    this.pops = this.pops.filter((p) => p.ttl > 0);
+  }
+
+  private updateAim(realDt: number): void {
+    const a = this.aim;
+    if (!a) return;
+    if (!this.carrier || this.carrier.team !== 'HOME' || this.state !== 'LIVE') {
+      this.aim = null;
+      return;
+    }
+    a.realTime += realDt;
+    if (a.kind === 'SHOT') {
+      a.power = shotPower(a.realTime);
+      if (a.realTime >= SHOT.MAX_AIM_REAL_TIME) this.releaseShot();
+    } else if (a.realTime >= PASS.MAX_AIM_REAL_TIME) {
+      this.releasePass();
+    }
+  }
+
+  private faceDuringAim(): void {
+    const c = this.carrier;
+    if (!c || !this.aim) return;
+    if (this.aim.kind === 'SHOT') {
+      c.facing = norm(sub(GOAL_CENTER, c.pos));
+    } else {
+      const r = this.player(this.aim.receiverId);
+      if (r) c.facing = norm(sub(r.pos, c.pos));
+    }
+  }
+
+  private recordHistory(): void {
+    for (const p of this.players) this.history.push(p.id, p.pos, this.time);
+    this.history.push('ball', this.ball.pos, this.time);
+  }
+
+  private nearest(list: Player[], pos: Vec): Player | null {
+    let best: Player | null = null;
+    let bd = Infinity;
+    for (const p of list) {
+      const d = dist(p.pos, pos);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  /* ───────────── AI ───────────── */
+
+  private updateAI(dt: number): void {
+    const ball = this.ball;
+    const carrier = this.carrier;
+    const loose = ball.state === 'LOOSE';
+    const defenders = this.defenders();
+
+    // Home players the user isn't controlling.
+    const homeChaser = loose ? this.nearest(this.homeAttackers(), ball.pos) : null;
+    for (const att of this.homeAttackers()) {
+      if (att.id === this.controlledId) continue;
+      let target: Vec = att.pos;
+      if (ball.state === 'PASS' && ball.pass?.receiverId === att.id) {
+        target = ball.pass.target;
+      } else if (loose && homeChaser === att) {
+        target = ball.pos;
+      } else if (this.state === 'LIVE' && carrier && carrier.team === 'HOME') {
+        const brain = this.brains.get(att.id);
+        if (brain) target = teammateTarget(brain, att, carrier, defenders, this.rng, dt);
+      } else {
+        att.cutting = false;
+      }
+      att.desiredVel = arrive(att.pos, target, this.topSpeed(att, false));
+    }
+
+    // Defenders: man-to-man with a reaction delay; the nearest one chases loose balls.
+    const defChaser = loose ? this.nearest(defenders, ball.pos) : null;
+    for (const d of defenders) {
+      if (carrier === d) continue; // a defender holding the ball just stands (play is over)
+      const react = defenderReaction(d.ratings.defense);
+      const top = this.topSpeed(d, false);
+      if (defChaser === d) {
+        d.desiredVel = arrive(d.pos, this.history.delayed('ball', react * 0.5, this.time, ball.pos), top);
+        continue;
+      }
+      const man = this.player(d.marksId);
+      if (!man) continue;
+      const manPos = this.history.delayed(man.id, react, this.time, man.pos);
+      const manVel = this.history.delayedVel(man.id, react, this.time);
+      const ballPos = this.history.delayed('ball', react, this.time, ball.pos);
+      // Project the delayed sighting forward by the delay: they read the run, not the cut.
+      const seen = add(manPos, scale(manVel, react));
+      const target = defenderTarget(seen, carrier === man, ballPos);
+      d.desiredVel = pursue(d.pos, target, manVel, top);
+    }
+
+    // Goalie.
+    const g = this.goalie();
+    if (ball.state === 'SHOT' || carrier === g) {
+      g.desiredVel = vec();
+    } else if (loose && distToGoal(ball.pos) < FIELD.CREASE_RADIUS + 1) {
+      g.desiredVel = arrive(g.pos, ball.pos, GOALIE.MOVE_SPEED);
+    } else {
+      const seen = this.history.delayed('ball', goalieReactionDelay(g.ratings.goaltending), this.time, ball.pos);
+      g.desiredVel = arrive(g.pos, goalieHome(seen), GOALIE.MOVE_SPEED);
+    }
+  }
+
+  /* ───────────── Ball ───────────── */
+
+  private updateBall(dt: number): void {
+    const b = this.ball;
+    switch (b.state) {
+      case 'HELD': {
+        const o = this.player(b.ownerId);
+        if (o) {
+          b.pos = carryPos(o);
+          b.z = BALL.CARRY_Z;
+          b.vel = { ...o.vel };
+        }
+        break;
+      }
+      case 'PASS':
+        this.updatePass(dt);
+        break;
+      case 'SHOT':
+        this.updateShot(dt);
+        break;
+      case 'LOOSE':
+        stepLooseBall(b, dt);
+        if (this.state === 'LIVE') {
+          if (!isInField(b.pos)) this.handleOutOfBounds();
+          else this.checkScoop();
+        }
+        break;
+      case 'DEAD':
+        stepLooseBall(b, dt);
+        if (!isInField(b.pos)) b.vel = vec();
+        break;
+    }
+    if (b.state === 'PASS' || b.state === 'SHOT') {
+      b.trail.push({ x: b.pos.x, y: b.pos.y, z: b.z });
+      if (b.trail.length > BALL.TRAIL_LENGTH) b.trail.shift();
+    } else if (b.trail.length) {
+      b.trail.shift();
+    }
+  }
+
+  private giveBall(p: Player): void {
+    const b = this.ball;
+    b.state = 'HELD';
+    b.ownerId = p.id;
+    b.pass = null;
+    b.shot = null;
+    b.vel = vec();
+    b.vz = 0;
+    b.z = BALL.CARRY_Z;
+    b.pos = carryPos(p);
+  }
+
+  private toLoose(): void {
+    const b = this.ball;
+    b.state = 'LOOSE';
+    b.ownerId = null;
+    b.pass = null;
+    b.shot = null;
+  }
+
+  private doPass(aim: PassAim): void {
+    const passer = this.carrier;
+    const recv = this.player(aim.receiverId);
+    if (!passer || !recv) return;
+    const pull01 = passPull01(aim.pull);
+    const err = this.rng.pointInCircle(passErrorRadius(passer.ratings.accuracy, pull01));
+    const target = clampToField(add(passAimPoint(recv.pos, aim.pull), err), 0.5);
+    const speed = passSpeed(pull01, passer.ratings.accuracy);
+    const start = carryPos(passer);
+    const tr = solvePassTrajectory(start, PASS.RELEASE_Z, target, PASS.CATCH_Z, speed);
+    const b = this.ball;
+    b.state = 'PASS';
+    b.ownerId = null;
+    b.pos = { ...start };
+    b.z = PASS.RELEASE_Z;
+    b.vel = { ...tr.vel };
+    b.vz = tr.vz;
+    b.pass = {
+      passerId: passer.id,
+      receiverId: recv.id,
+      start,
+      z0: PASS.RELEASE_Z,
+      vel: tr.vel,
+      vz0: tr.vz,
+      target,
+      age: 0,
+      rolled: new Set(),
+      closest: Infinity,
+    };
+    this.stats.passes++;
+  }
+
+  private updatePass(dt: number): void {
+    const b = this.ball;
+    const f = b.pass;
+    if (!f) return;
+    f.age += dt;
+    const p = trajectoryPoint(f.start, f.z0, f.vel, f.vz0, f.age);
+    b.pos = { x: p.x, y: p.y };
+    b.z = p.z;
+    b.vel = { ...f.vel };
+    b.vz = f.vz0 - BALL.GRAVITY * f.age;
+
+    if (!isInField(b.pos)) {
+      this.toLoose();
+      this.handleOutOfBounds();
+      return;
+    }
+
+    // Interception: one roll per defender, only when the ball is low enough to reach.
+    if (f.age > PASS.RELEASE_GRACE && b.z < PASS.STICK_REACH_Z) {
+      for (const d of this.defenders()) {
+        if (f.rolled.has(d.id) || dist(d.pos, b.pos) > PASS.INTERCEPT_RADIUS) continue;
+        f.rolled.add(d.id);
+        const ip = interceptChance(d.ratings.defense);
+        this.debug.lastInterceptP = ip;
+        if (!this.rng.chance(ip)) continue;
+        if (this.rng.chance(PASS.PICK_OFF_SHARE)) {
+          this.giveBall(d);
+          this.stats.turnovers++;
+          this.pop('PICKED OFF', 'bad', true);
+          this.endPlay('PICKED OFF');
+        } else {
+          const v = add(scale(f.vel, PASS.KNOCKDOWN_SPEED_KEEP), this.rng.pointInCircle(2));
+          this.toLoose();
+          b.vel = v;
+          b.vz = 0;
+          this.pop('KNOCKED DOWN', 'bad', false);
+        }
+        return;
+      }
+    }
+
+    // Catch: track the closest approach while catchable; roll once the ball starts moving away.
+    const r = this.player(f.receiverId);
+    if (r && b.z < PASS.STICK_REACH_Z) {
+      const d = dist(r.pos, b.pos);
+      if (d <= f.closest) f.closest = d;
+      else if (f.closest <= PASS.CATCH_RADIUS) {
+        this.rollCatch(r, f.closest, len(f.vel));
+        return;
+      }
+    }
+
+    if (b.z <= 0) {
+      if (r && f.closest <= PASS.CATCH_RADIUS) {
+        this.rollCatch(r, f.closest, len(f.vel));
+        return;
+      }
+      b.z = 0;
+      this.toLoose();
+      this.pop('LOOSE BALL', 'neutral', false);
+    }
+  }
+
+  private rollCatch(r: Player, missBy: number, speed: number): void {
+    const b = this.ball;
+    const p = catchChance(missBy, speed, r.ratings.stickSkill);
+    this.debug.lastCatchP = p;
+    if (this.rng.chance(p)) {
+      this.giveBall(r);
+      this.controlledId = r.id;
+      r.cutting = false;
+      this.stats.catches++;
+    } else {
+      const v = add(scale(b.vel, PASS.DROP_SPEED_KEEP), this.rng.pointInCircle(1));
+      this.toLoose();
+      b.vel = v;
+      b.vz = Math.max(0, b.vz) + 1;
+      this.pop('DROPPED', 'bad', false);
+    }
+  }
+
+  private currentSpread(c: Player, power: number): number {
+    const pressure = this.defenders().filter((d) => dist(d.pos, c.pos) < SHOT.PRESSURE_RADIUS).length;
+    const speed01 = len(c.vel) / Math.max(0.01, maxSpeed(c, true));
+    return spreadRadius({ accuracy: c.ratings.accuracy, power, speed01, pressure });
+  }
+
+  private doShot(aim: ShotAim): void {
+    const s = this.carrier;
+    if (!s) return;
+    const radius = this.currentSpread(s, aim.power);
+    this.debug.lastSpread = radius;
+    const aimPt: FacePoint = { u: aim.u, h: aim.h };
+    const final = applySpread(aimPt, radius, this.rng);
+    const type = classifyShotType(aim.h);
+    const outcome = classifyOutcome(final);
+    const speed = shotSpeed(aim.power, s.ratings.shotPower, type);
+    s.facing = norm(sub(GOAL_CENTER, s.pos));
+    const sp = carryPos(s);
+    const start: Vec3 = { x: sp.x, y: sp.y, z: SHOT.RELEASE_Z };
+    const path = buildShotPath(start, final, type, speed, s.pos.x < GOAL_CENTER.x ? 1 : -1);
+    const g = this.goalie();
+    const b = this.ball;
+    b.state = 'SHOT';
+    b.ownerId = null;
+    b.shot = {
+      shooterId: s.id,
+      path,
+      elapsed: 0,
+      aim: aimPt,
+      final,
+      type,
+      outcome,
+      speed,
+      goalieFace: { u: clamp(projectToFace(sp, g.pos), -1, 1), h: GOALIE.READY_H },
+      reactAt: goalieReactionDelay(g.ratings.goaltending),
+    };
+    this.stats.shots++;
+  }
+
+  private updateShot(dt: number): void {
+    const b = this.ball;
+    const s = b.shot;
+    if (!s) return;
+    s.elapsed += dt;
+    if (s.elapsed >= s.reactAt) {
+      s.goalieFace = stepFacePoint(s.goalieFace, clampToFrame(s.final), dt, this.goalie().ratings.goaltending);
+    }
+    const t = s.elapsed / s.path.duration;
+    if (t < 1) {
+      const p = shotPathPoint(s.path, t);
+      b.pos = { x: p.x, y: p.y };
+      b.z = p.z;
+      return;
+    }
+    this.resolveShot();
+  }
+
+  private resolveShot(): void {
+    const b = this.ball;
+    const s = b.shot;
+    if (!s) return;
+    const end = s.path.end;
+    const dir = norm({ x: end.x - s.path.start.x, y: end.y - s.path.start.y });
+    b.pos = { x: end.x, y: end.y };
+    b.z = end.z;
+    b.shot = null;
+
+    if (s.outcome === 'WIDE') {
+      b.state = 'DEAD';
+      b.vel = scale(dir, s.speed * SHOT.WIDE_CARRY_SPEED_KEEP);
+      b.vz = 0;
+      this.stats.wide++;
+      this.pop('WIDE', 'neutral', true);
+      this.endPlay('WIDE');
+      return;
+    }
+
+    if (s.outcome === 'POST') {
+      const back = rotate(scale(dir, -1), this.rng.range(-SHOT.POST_REBOUND_SPREAD, SHOT.POST_REBOUND_SPREAD));
+      this.toLoose();
+      b.vel = scale(back, SHOT.POST_REBOUND_SPEED);
+      b.vz = SHOT.POST_REBOUND_VZ;
+      b.pos = add(b.pos, scale(back, 0.3));
+      this.stats.posts++;
+      this.pop('CLANK!', 'warn', true);
+      return;
+    }
+
+    const g = this.goalie();
+    const p = saveChance({ face: s.goalieFace, shot: clampToFrame(s.final), type: s.type, goaltending: g.ratings.goaltending });
+    this.debug.lastSaveP = p;
+    if (this.rng.chance(p)) {
+      this.giveBall(g);
+      this.stats.saves++;
+      this.pop('SAVE!', 'bad', true);
+      this.endPlay('SAVE');
+    } else {
+      b.state = 'DEAD';
+      b.pos = { x: end.x, y: GOAL_LINE_Y - FIELD.GOAL_DEPTH * 0.6 };
+      b.z = Math.min(end.z, 0.6);
+      b.vel = vec();
+      b.vz = 0;
+      this.stats.goals++;
+      this.pop('GOAL!', 'good', true);
+      this.endPlay('GOAL');
+    }
+  }
+
+  private checkScoop(): void {
+    const b = this.ball;
+    if (b.z > BALL.SCOOP_MAX_Z) return;
+    let best: Player | null = null;
+    let bd = BALL.SCOOP_RADIUS;
+    for (const p of this.players) {
+      const d = dist(p.pos, b.pos);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    if (!best) return;
+    this.giveBall(best);
+    if (best.team === 'HOME') {
+      this.controlledId = best.id;
+      this.pop('SCOOP!', 'good', false);
+    } else {
+      this.stats.turnovers++;
+      this.pop('TURNOVER', 'bad', true);
+      this.endPlay('TURNOVER');
+    }
+  }
+
+  /** PRD §3.3: the team with a player closest to where the ball left gets it. */
+  private handleOutOfBounds(): void {
+    const b = this.ball;
+    const exit = clampToField(b.pos, 0);
+    const best = this.nearest(this.players, exit);
+    if (best && best.team === 'HOME') {
+      let spot = clampToField(exit, BALL.OUT_OF_BOUNDS_INSET);
+      spot = pushOutOfCrease(spot, best.radius);
+      best.pos = spot;
+      best.vel = vec();
+      best.facing = norm(sub(GOAL_CENTER, spot));
+      this.giveBall(best);
+      this.controlledId = best.id;
+      this.pop('OUT - OUR BALL', 'good', false);
+    } else {
+      b.state = 'DEAD';
+      b.ownerId = null;
+      b.vel = vec();
+      b.vz = 0;
+      this.stats.turnovers++;
+      this.pop('OUT - TURNOVER', 'bad', true);
+      this.endPlay('OUT');
+    }
+  }
+
+  private endPlay(kind: ResultKind): void {
+    this.state = 'RESULT';
+    this.resultTimer = TIME.RESULT_PAUSE;
+    this.lastResult = kind;
+    this.aim = null;
+    for (const p of this.players) p.cutting = false;
+  }
+
+  private pop(text: string, tone: Tone, big: boolean): void {
+    const life = HUD.POP_TIME;
+    this.pops.push({ text, color: TONE_COLOR[tone], ttl: life, life, big });
+  }
+}
