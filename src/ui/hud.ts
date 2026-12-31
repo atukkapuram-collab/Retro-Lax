@@ -1,9 +1,10 @@
 /** Scoreboard, result pops, the goal close-up while shooting, joystick, hints, pause and debug. */
-import { DISPLAY, HUD, INPUT, SHOT, TEAM_NAMES } from '../data/balance';
+import { DISPLAY, HUD, INPUT, PASS, SHOT, TEAM_NAMES } from '../data/balance';
 import { PALETTE } from '../data/palette';
 import type { Renderer } from '../core/renderer';
-import type { Vec } from '../core/vec';
+import { len, norm, scale, add, sub, type Vec } from '../core/vec';
 import type { FacePoint } from '../match/entities';
+import { passPull01 } from '../match/passing';
 import type { CpuOutcome, Match, ShotResult } from '../match/match';
 import { faceToInset, INSET_FRAME_H, INSET_FRAME_W, INSET_PANEL, INSET_TOP } from './inset';
 import { drawText, textWidth } from './pixelFont';
@@ -15,6 +16,8 @@ export interface HudOptions {
   debug: boolean;
   paused: boolean;
   joystick: { origin: Vec; cur: Vec } | null;
+  /** The slide aiming a pass, while there is one. */
+  passSlide: { start: Vec; cur: Vec } | null;
   hints: string[] | null;
   /** Set while in range: shows the see-through goal to shoot at. */
   shootPrompt: string | null;
@@ -53,6 +56,8 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
     r.fillCircle(o.joystick.cur.x, o.joystick.cur.y, 5, PALETTE.JOYSTICK);
   }
 
+  if (o.passSlide) drawPassSlide(r, o.passSlide);
+
   // Result and event pops.
   let smallRow = 0;
   for (const p of m.pops) {
@@ -80,6 +85,23 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
     drawText(ctx, 'TAP, ESC OR P TO RESUME', W / 2, 97, PALETTE.TEXT, { align: 'center' });
     drawText(ctx, 'R = RESET PLAY   ` = DEBUG', W / 2, 109, PALETTE.NEUTRAL, { align: 'center' });
   }
+}
+
+/** Slingshot under the thumb: a band from where the slide began, plus how hard the throw is. */
+function drawPassSlide(r: Renderer, s: { start: Vec; cur: Vec }): void {
+  const d = sub(s.cur, s.start);
+  const power = passPull01(d);
+  const ready = len(d) >= PASS.MIN_PULL_PX;
+  const end = add(s.start, scale(norm(d), Math.min(len(d), PASS.MAX_PULL_PX)));
+  const color = !ready ? PALETTE.JOYSTICK : power >= 1 ? PALETTE.BAD : power > 0.6 ? PALETTE.WARN : PALETTE.GOOD;
+  r.strokeCircle(s.start.x, s.start.y, 5, PALETTE.JOYSTICK);
+  r.line(s.start.x, s.start.y, end.x, end.y, color);
+  r.fillCircle(end.x, end.y, 4, color);
+  if (!ready) return;
+  // On the far side of the start point from the thumb.
+  const x = Math.min(W - 14, Math.max(14, s.start.x));
+  const y = Math.min(H - 8, Math.max(SCOREBOARD_H + 3, s.start.y + (d.y < 0 ? 9 : -14)));
+  drawText(r.ctx, `${Math.round(power * 100)}%`, x, y, color, { align: 'center' });
 }
 
 const CPU_RESULT: Record<CpuOutcome, { text: string; good: boolean }> = {

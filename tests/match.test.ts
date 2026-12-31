@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Match } from '../src/match/match';
+import { pullTo } from './helpers';
 
 const DT = 1 / 60;
 
@@ -48,8 +49,9 @@ describe('Match (headless)', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const m = new Match(seed);
       const passer = m.carrier!;
-      expect(m.beginPassAim(seed % 2 ? 'A2' : 'A3')).toBe(true);
+      expect(m.beginPassAim()).toBe(true);
       run(m, 0.2);
+      m.setPassPull(pullTo(passer.pos, m.player(seed % 2 ? 'A2' : 'A3')!.pos));
       m.releasePass();
       expect(m.ball.state).toBe('PASS');
       run(m, 4, () => m.ball.state !== 'PASS');
@@ -64,10 +66,22 @@ describe('Match (headless)', () => {
 
   it('the pass aim window auto-releases after 2 real seconds', () => {
     const m = new Match(3);
-    m.beginPassAim('A2');
+    m.beginPassAim();
+    m.setPassPull({ x: 0, y: 30 });
     run(m, 2.1, () => m.aim === null);
     expect(m.aim).toBeNull();
     expect(m.stats.passes).toBe(1);
+  });
+
+  it('letting go without sliding keeps the ball', () => {
+    const m = new Match(3);
+    m.beginPassAim();
+    m.setPassPull({ x: 1, y: 2 });
+    expect(m.passPreview()).toBeNull();
+    m.releasePass();
+    expect(m.aim).toBeNull();
+    expect(m.ball.state).toBe('HELD');
+    expect(m.stats.passes).toBe(0);
   });
 
   it('is deterministic for a seed', () => {

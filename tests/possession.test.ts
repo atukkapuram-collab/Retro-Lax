@@ -4,6 +4,7 @@ import { Rng } from '../src/core/rng';
 import { add, dist, limit, sub } from '../src/core/vec';
 import { aroundCrease, pushOutOfCrease } from '../src/match/field';
 import { Match, rollCpuOutcome } from '../src/match/match';
+import { pullTo } from './helpers';
 
 const DT = 1 / 60;
 
@@ -41,14 +42,15 @@ describe('3v3', () => {
     expect(new Set(m.defenders().map((d) => d.marksId)).size).toBe(3);
   });
 
-  it('can pass to either teammate but not to yourself', () => {
+  it('a pass goes to whichever teammate it is thrown at', () => {
     for (const id of ['A2', 'A3']) {
       const m = new Match(1);
-      expect(m.beginPassAim(id)).toBe(true);
+      expect(m.beginPassAim()).toBe(true);
+      m.setPassPull(pullTo(m.carrier!.pos, m.player(id)!.pos));
+      expect(m.passPreview()?.receiver.id).toBe(id);
       m.releasePass();
       expect(m.ball.pass?.receiverId).toBe(id);
     }
-    expect(new Match(1).beginPassAim('A1')).toBe(false);
   });
 
   it('teammates spread out, never bunch up for long, and only one cuts at a time', () => {
@@ -146,7 +148,8 @@ describe('shot clock', () => {
 
   it('running out during a pass kills the ball for good', () => {
     const m = new Match(1);
-    m.beginPassAim('A2');
+    m.beginPassAim();
+    m.setPassPull(pullTo(m.carrier!.pos, m.player('A2')!.pos));
     m.releasePass();
     m.shotClock = 0.05;
     run(m, 0.2);

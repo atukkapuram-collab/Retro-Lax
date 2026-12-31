@@ -1,19 +1,33 @@
 /**
  * Passing math (PRD §2.3). Pure functions: no state, no canvas.
  *
- * Gesture: touch the teammate, pull back like a slingshot, release.
- *   aimPoint = receiver − pull × LEAD_YD_PER_PX   (pull back behind a cutter → lead them forward)
- *   speed    = lerp(LOB_SPEED, FLAT_SPEED, pull01) (short pull = soft lob, long pull = flat bullet)
+ * Gesture: press anywhere on the right side, pull back like a slingshot, release.
+ *   aimPoint = passer − pull direction × MAX_THROW_YD × pull01 (pull left → throw right, toward the goal)
+ *   speed    = lerp(LOB_SPEED, FLAT_SPEED, pull01)             (longer pull = farther and harder)
+ * Nobody is picked by hand: the teammate who can best reach the aim point goes for it.
  * The arc is solved so the ball arrives at the aim point at catch height. Slow passes come out
  * as high lobs and fast ones as flat lines.
  */
 import { BALL, PASS } from '../data/balance';
-import { add, clamp, clamp01, dist, len, lerp, limit, rating01, scale, sub, type Vec, type Vec3 } from '../core/vec';
+import { add, clamp, clamp01, dist, len, lerp, norm, rating01, scale, sub, type Vec, type Vec3 } from '../core/vec';
 
-/** `pull` is the drag vector in canvas px (from gesture start to finger). */
-export function passAimPoint(receiverPos: Vec, pull: Vec): Vec {
-  const lead = limit(scale(pull, -PASS.LEAD_YD_PER_PX), PASS.MAX_LEAD_YD);
-  return add(receiverPos, lead);
+/** Where the ball should come down. `pull` is the drag in canvas px, turned to field directions. */
+export function passAimPoint(from: Vec, pull: Vec): Vec {
+  return add(from, scale(norm(pull), -PASS.MAX_THROW_YD * passPull01(pull)));
+}
+
+/** The teammate closest to the aim point, counting where a runner will be when the ball gets there. */
+export function pickReceiver<T extends { pos: Vec; vel: Vec }>(mates: T[], target: Vec, flightTime: number): T | null {
+  let best: T | null = null;
+  let bd = Infinity;
+  for (const p of mates) {
+    const d = Math.min(dist(p.pos, target), dist(add(p.pos, scale(p.vel, flightTime)), target));
+    if (d < bd) {
+      bd = d;
+      best = p;
+    }
+  }
+  return best;
 }
 
 export function passPull01(pull: Vec): number {

@@ -95,12 +95,10 @@ export const MOVEMENT = {
 
 /* ───────────────────────────── Passing (PRD §2.3) ───────────────────────────── */
 export const PASS = {
-  PICK_RADIUS_IN_GOAL_PX: 7, // tighter radius for a teammate standing under the goal view
-  PICK_RADIUS_PX: 16, // how close to a teammate a touch/click must start to begin a pass
   MAX_AIM_REAL_TIME: 2.0, // bullet-time aim window (real seconds), then the pass auto-releases
-  LEAD_YD_PER_PX: 0.2, // slingshot: 1 px of pull moves the aim point this far (opposite way)
-  MAX_LEAD_YD: 8, // max distance the aim point can be from the receiver
-  MAX_PULL_PX: 45, // pull length that counts as a full-power pass
+  MIN_PULL_PX: 5, // letting go with a shorter pull than this cancels the pass
+  MAX_PULL_PX: 60, // pull length that counts as a full-power pass
+  MAX_THROW_YD: 36, // how far a full-power pass goes (shorter pulls scale down evenly)
   LOB_SPEED: 9, // ground speed of the softest pass (high arc)
   FLAT_SPEED: 22, // ground speed of the hardest pass (flat line)
   ACCURACY_SPEED_BONUS: 0.08, // Accuracy-10 passers throw this much faster
@@ -258,7 +256,7 @@ export const CAMERA = {
 
 /* ───────────────────────────── Input ───────────────────────────── */
 export const INPUT = {
-  SHOOT_ZONE_START: 0.5, // touches right of this fraction of the screen are shots (left = joystick)
+  ACTION_ZONE_START: 0.5, // touches right of this fraction of the screen pass or shoot (left = joystick)
   JOYSTICK_RADIUS_PX: 18, // pull this far for full speed
   JOYSTICK_DEAD_ZONE: 0.15, // fraction of radius ignored
   PAUSE_BUTTON: { x: 298, y: 0, w: 22, h: 24 }, // right end of the scoreboard
