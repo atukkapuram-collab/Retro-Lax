@@ -1,6 +1,7 @@
 /** Simulated players of different skill, for checking how hard the defense is. */
 import { Rng } from '../src/core/rng';
 import { add, dist, norm, scale, sub, type Vec } from '../src/core/vec';
+import { containTarget } from '../src/match/ai/checks';
 import { distToGoal } from '../src/match/field';
 import { Match } from '../src/match/match';
 import { pullTo } from './helpers';
@@ -39,8 +40,84 @@ export interface Tally {
   blocks: number;
 }
 
+/** How a simulated player defends. */
+export interface Stopper {
+  /** Steers themself, this far behind the play (real seconds). Null = thumb off the stick. */
+  lag: number | null;
+  /** Chance to answer a dodge or shot tell, and how fast. */
+  reads: number;
+  reaction: number;
+  /** Pokes for no reason this often per second. */
+  spam: number;
+  /** Holds the body check whenever close. */
+  leans: boolean;
+  /** Real seconds to swipe at a shot, and how far off the angle is (radians). Null = no save attempt. */
+  save: number | null;
+  saveError: number;
+}
+export const STOP_IDLE: Stopper = { lag: null, reads: 0, reaction: 1, spam: 0, leans: false, save: null, saveError: 0 };
+export const STOP_NEW: Stopper = { lag: 0.4, reads: 0.25, reaction: 0.3, spam: 0.5, leans: false, save: 0.65, saveError: 0.6 };
+export const STOP_REGULAR: Stopper = { lag: 0.25, reads: 0.6, reaction: 0.24, spam: 0.1, leans: false, save: 0.5, saveError: 0.35 };
+export const STOP_SHARP: Stopper = { lag: 0.18, reads: 0.85, reaction: 0.2, spam: 0, leans: false, save: 0.42, saveError: 0.2 };
+export const STOP_SPAMMER: Stopper = { ...STOP_NEW, spam: 30, reads: 0 };
+export const STOP_LEANER: Stopper = { ...STOP_NEW, leans: true, reads: 0, spam: 0 };
+
+export function createStopper(k: Stopper, rng: Rng): (m: Match) => void {
+  const past: { id: string; p: Vec }[] = [];
+  let seen: unknown = null;
+  let answer = -1;
+  let shotSeen = 0;
+  let swipe = 0;
+  return (m) => {
+    m.moveIntent = { x: 0, y: 0 };
+    const shot = m.ball.shot;
+    if (m.saving && shot) {
+      if (shotSeen === 0) swipe = (k.save ?? 9) + rng.range(-0.08, 0.08);
+      shotSeen += 1 / 60;
+      if (shotSeen < swipe) return;
+      const a = Math.atan2((shot.final.h - shot.goalieFace.h) * 2, shot.final.u - shot.goalieFace.u) + rng.range(-k.saveError, k.saveError);
+      m.dive({ x: Math.cos(a), y: Math.sin(a) });
+      return;
+    }
+    shotSeen = 0;
+    const c = m.carrier;
+    const me = m.controlled;
+    if (!c || !me) return;
+    past.push({ id: c.id, p: { ...c.pos } });
+    if (k.lag !== null) {
+      const at = past[Math.max(0, past.length - 1 - Math.round(k.lag * 60))];
+      const spot = containTarget(at.id === c.id ? at.p : c.pos, 2);
+      const d = sub(spot, me.pos);
+      m.moveIntent = dist(spot, me.pos) > 0.3 ? norm(d) : { x: 0, y: 0 };
+    }
+    const close = dist(c.pos, me.pos) < 2.7;
+    const cue = m.attack?.tell ?? (m.attack?.windup != null ? 'SHOT' : null);
+    if (cue && cue !== seen && close && rng.chance(k.reads)) answer = k.reaction + rng.range(-0.06, 0.06);
+    seen = cue;
+    m.setBody(k.leans && close);
+    if (answer >= 0 && (answer -= 1 / 60) < 0) {
+      if (m.attack?.tell && rng.chance(0.5)) m.lunge(m.attack.tell.dir);
+      else m.poke();
+    } else if (close && rng.chance(k.spam / 60)) m.poke();
+  };
+}
+
+/** One Team B possession, until somebody scores, it's stopped, or you win the ball. */
+export function playStand(seed: number, k: Stopper): { m: Match; seconds: number } {
+  const m = new Match(seed);
+  m.playDefense = true;
+  m.startDefense();
+  const bot = createStopper(k, new Rng(seed * 7919 + 1));
+  let frames = 0;
+  while (m.canDefend() && frames++ < 60 * 60) {
+    bot(m);
+    m.step(m.timeScale() / 60, 1 / 60);
+  }
+  return { m, seconds: frames / 60 };
+}
+
 /** Decides what a simulated player does each frame of live play. */
-function createBot(k: Skill, rng: Rng): (m: Match) => void {
+export function createBot(k: Skill, rng: Rng): (m: Match) => void {
   let tapIn = -1;
   let seen: unknown = null;
   let shotLeft = 0;
@@ -97,17 +174,20 @@ export function playPossession(seed: number, k: Skill): Match {
 }
 
 /** A whole game. `tapEvery` = real seconds between taps through Team B's turn (Infinity = just watch). */
-export function playGame(seed: number, k: Skill, tapEvery = Infinity): { m: Match; minutes: number } {
+export function playGame(seed: number, k: Skill, tapEvery = Infinity, stopper: Stopper | null = null): { m: Match; minutes: number } {
   const m = new Match(seed);
   const rng = new Rng(seed * 7919 + 1);
   const bot = createBot(k, rng);
+  m.playDefense = stopper !== null;
+  const defend = stopper && createStopper(stopper, rng);
   m.newGame();
   let sinceGo = 0;
   let sinceTap = 0;
   let frames = 0;
   while (m.state !== 'FINAL' && frames < 60 * 60 * 30) {
     frames++;
-    if (m.state === 'LIVE') bot(m);
+    if (m.canDefend()) defend?.(m);
+    else if (m.state === 'LIVE') bot(m);
     sinceGo = m.faceoff?.phase === 'GO' ? sinceGo + 1 / 60 : 0;
     if (sinceGo >= k.reaction) m.tapThrough();
     sinceTap = m.cpu ? sinceTap + 1 / 60 : 0;

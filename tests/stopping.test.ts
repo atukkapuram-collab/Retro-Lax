@@ -1,0 +1,298 @@
+import { describe, expect, it } from 'vitest';
+import type { Input, PointerEvt } from '../src/core/input';
+import { mirror } from '../src/core/camera';
+import { dist } from '../src/core/vec';
+import { CLOCK, STOP } from '../src/data/balance';
+import { diveSaveChance, diveTarget } from '../src/match/ai/goalie';
+import { Controls } from '../src/match/controls';
+import { Match } from '../src/match/match';
+import { playGame, playStand, REGULAR, STOP_IDLE, STOP_LEANER, STOP_NEW, STOP_REGULAR, STOP_SPAMMER, type Stopper } from './bots';
+
+const DT = 1 / 60;
+function run(m: Match, seconds: number, until?: () => boolean): void {
+  for (let i = 0; i < seconds * 60; i++) {
+    m.step(DT * m.timeScale(), DT);
+    if (until?.()) return;
+  }
+}
+function stand(seed = 1): Match {
+  const m = new Match(seed);
+  m.playDefense = true;
+  m.startDefense();
+  return m;
+}
+/** Your defender right in front of the ball carrier. */
+function faceUp(m: Match): void {
+  m.controlled!.pos = { x: m.carrier!.pos.x, y: m.carrier!.pos.y - 2.2 };
+}
+/** Team B shooting from in close with nobody around. */
+function shotAtYou(seed = 1): Match {
+  for (let s = seed; ; s++) {
+    const m = stand(s);
+    for (const d of m.defenders()) d.pos = { x: 5, y: 60 };
+    m.carrier!.pos = { x: 30, y: 27 };
+    run(m, 3, () => m.saving);
+    if (m.saving && m.ball.shot!.outcome === 'ON_FRAME') return m;
+  }
+}
+
+describe('playing defense', () => {
+  it('puts you on whoever has the ball, and Team B on the attack', () => {
+    const m = stand();
+    expect(m.carrier?.team).toBe('AWAY');
+    expect(m.controlled?.team).toBe('HOME');
+    expect(m.controlled?.marksId).toBe(m.carrier?.id);
+    expect(m.canPass()).toBe(false);
+  });
+
+  it('you switch to the receiver’s defender when they pass', () => {
+    for (let s = 1; ; s++) {
+      const m = stand(s);
+      run(m, 14, () => m.ball.state === 'PASS' || !m.canDefend());
+      if (m.ball.state !== 'PASS') continue;
+      m.step(DT, DT);
+      expect(m.controlled?.marksId).toBe(m.ball.pass?.receiverId);
+      break;
+    }
+  });
+
+  it('starts when Team B gets the ball, unless quick text is chosen', () => {
+    for (const live of [true, false]) {
+      const m = new Match(3);
+      m.playDefense = live;
+      m.newGame();
+      run(m, 6, () => m.state !== 'FACEOFF'); // never tapped: lost it
+      expect(m.canDefend()).toBe(live);
+      expect(m.state).toBe(live ? 'LIVE' : 'CPU');
+    }
+  });
+
+  it('a missed poke leaves you off balance and can’t be repeated right away', () => {
+    const m = stand();
+    m.controlled!.pos = { x: 5, y: 50 };
+    expect(m.poke()).toBe(true);
+    expect(m.stopping.recover).toBeGreaterThan(0);
+    expect(m.poke()).toBe(false);
+    expect(m.lunge({ x: 1, y: 0 })).toBe(false);
+  });
+
+  it('pokes land more often on a tell', () => {
+    const rate = (tell: boolean): number => {
+      let n = 0;
+      for (let s = 1; s <= 300; s++) {
+        const m = stand(s);
+        faceUp(m);
+        if (tell) m.attack!.tell = { time: 0.3, dir: { x: 1, y: 0 } };
+        m.poke();
+        if (m.ball.state === 'LOOSE') n++;
+      }
+      return n / 300;
+    };
+    const anytime = rate(false);
+    expect(anytime).toBeGreaterThan(0.05);
+    expect(rate(true)).toBeGreaterThan(anytime * 1.5);
+  });
+
+  it('bodying up slows them, but a roll beats it', () => {
+    const gained = (body: boolean): number => {
+      const m = stand();
+      faceUp(m);
+      m.attack!.patience = 9;
+      const from = m.carrier!.pos.y;
+      for (let i = 0; i < 40; i++) {
+        m.setBody(body);
+        m.step(DT, DT);
+      }
+      return from - m.carrier!.pos.y;
+    };
+    expect(gained(true)).toBeLessThan(gained(false));
+    const m = stand();
+    faceUp(m);
+    m.setBody(true);
+    m.attack!.tell = { time: 0.01, dir: { x: 1, y: 0 } };
+    m.step(DT, DT);
+    expect(m.controlled!.stun).toBeGreaterThan(0);
+  });
+
+  it('lunging into a dodge stops it', () => {
+    const m = stand();
+    faceUp(m);
+    m.attack!.burst = { time: 0.4, dir: { x: 1, y: -0.3 } };
+    m.lunge({ x: 1, y: 0 });
+    m.step(DT, DT);
+    expect(m.attack?.burst).toBeNull();
+  });
+});
+
+describe('winning the ball', () => {
+  it('a scoop turns the play around with everyone where they were on screen', () => {
+    const m = stand();
+    const me = m.controlled!;
+    run(m, 0.5);
+    const seen = mirror(me.pos);
+    const theirs = m.attackers().map((p) => mirror(p.pos));
+    m.ball.state = 'LOOSE';
+    m.ball.ownerId = null;
+    m.ball.pos = { ...me.pos };
+    m.ball.z = 0;
+    m.ball.vel = { x: 0, y: 0 };
+    m.moveIntent = { x: 0, y: 1 };
+    m.step(DT, DT);
+    expect(m.flipped).toBe(false);
+    expect(m.state).toBe('LIVE');
+    expect(m.carrier?.id).toBe(m.controlledId);
+    expect(dist(m.carrier!.pos, seen)).toBeLessThan(0.3);
+    for (const p of m.defenders()) expect(Math.min(...theirs.map((t) => dist(t, p.pos)))).toBeLessThan(0.3);
+    expect(m.moveIntent.y).toBe(-1); // the same thumb still pushes the same way on screen
+    expect(m.stats.steals).toBe(1);
+    expect(m.shotClock).toBeGreaterThan(CLOCK.SHOT_CLOCK);
+  });
+
+  it('after a stop you bring it up from your own end', () => {
+    const m = stand();
+    m.shotClock = 0.01;
+    m.step(DT, DT);
+    expect(m.lastResult).toBe('SHOT CLOCK');
+    expect(m.possession).toBe('HOME');
+    run(m, 3, () => m.state === 'LIVE');
+    expect(m.flipped).toBe(false);
+    expect(m.carrier!.pos.y).toBeGreaterThan(75);
+  });
+});
+
+describe('saves', () => {
+  it('shots take the same real time to arrive', () => {
+    const m = shotAtYou();
+    let t = 0;
+    while (m.saving && t < 3) {
+      m.step(DT * m.timeScale(), DT);
+      t += DT;
+    }
+    expect(t).toBeCloseTo(STOP.SAVE_TIME, 1);
+  });
+
+  it('a swipe the right way saves most, the wrong way or none saves few, and you get one try', () => {
+    const rate = (way: number): number => {
+      let saves = 0;
+      const n = 60;
+      for (let s = 1; s <= n; s++) {
+        const m = shotAtYou(s * 50);
+        const f = m.ball.shot!;
+        const dir = { x: (f.final.u - f.goalieFace.u) * way, y: (f.final.h - f.goalieFace.h) * 2 * way };
+        run(m, 0.35);
+        if (way) {
+          expect(m.dive(dir)).toBe(true);
+          expect(m.dive(dir)).toBe(false);
+        }
+        run(m, 2, () => !m.saving);
+        if (m.lastResult === 'SAVE') saves++;
+        else expect(m.score.AWAY).toBe(1);
+      }
+      return saves / n;
+    };
+    const right = rate(1);
+    expect(right).toBeGreaterThan(0.55);
+    expect(rate(-1)).toBeLessThan(right / 2);
+    expect(rate(0)).toBeLessThan(right / 2);
+  });
+
+  it('the dive goes where you swiped', () => {
+    const from = { u: 0, h: 0.45 };
+    const shot = { u: 0.8, h: 0.85 };
+    expect(diveSaveChance(diveTarget(from, { x: 1, y: 1 }, shot), shot)).toBeGreaterThan(0.6);
+    expect(diveSaveChance(diveTarget(from, { x: -1, y: 1 }, shot), shot)).toBe(0);
+  });
+});
+
+describe('touch on defense', () => {
+  const setup = (m: Match) => {
+    const controls = new Controls();
+    const queue: PointerEvt[] = [];
+    const input = {
+      drain: () => queue.splice(0),
+      takePressed: () => new Set<string>(),
+      takeReleased: () => new Set<string>(),
+      keysDown: new Set<string>(),
+      hover: null,
+      touchCount: () => 1,
+    } as unknown as Input;
+    controls.update(input, m, false);
+    return (type: PointerEvt['type'] | 'wait', x = 260, y = 120, start = { x: 260, y: 120 }, id = 1) => {
+      if (type !== 'wait') queue.push({ type, track: { id, kind: 'touch', button: 0, start, pos: { x, y }, startTime: 0 } });
+      controls.update(input, m, false);
+    };
+  };
+
+  it('tap pokes, hold bodies up until you let go, swipe lunges the way it looks', () => {
+    const m = stand();
+    run(m, 0.5);
+    m.controlled!.pos = { x: 5, y: 50 };
+    const touch = setup(m);
+    touch('down');
+    touch('up');
+    expect(m.controlled!.poke).not.toBeNull();
+
+    const h = stand();
+    run(h, 0.5);
+    const hold = setup(h);
+    hold('down');
+    for (let i = 0; i < 15; i++) {
+      h.step(DT, DT);
+      hold('wait');
+    }
+    expect(h.stopping.body).toBe(true);
+    hold('up');
+    expect(h.stopping.body).toBe(false);
+    expect(h.controlled!.poke).toBeNull();
+
+    const s = stand();
+    run(s, 0.5);
+    const swipe = setup(s);
+    swipe('down');
+    swipe('move', 240); // left on screen = toward your own goal, which is small y here
+    expect(s.stopping.lunge).toBeGreaterThan(0);
+    expect(s.stopping.dir.y).toBeLessThan(-0.9);
+  });
+
+  it('on a shot, a swipe anywhere dives that way', () => {
+    const m = shotAtYou();
+    const touch = setup(m);
+    touch('down', 80, 120, { x: 80, y: 120 });
+    touch('move', 95, 105, { x: 80, y: 120 });
+    const f = m.ball.shot!;
+    expect(f.dive!.u).toBeGreaterThan(f.goalieFace.u);
+    expect(f.dive!.h).toBeGreaterThan(f.goalieFace.h);
+  });
+});
+
+describe('how hard it is', () => {
+  const allowed = (k: Stopper): number => {
+    const n = 200;
+    let goals = 0;
+    for (let s = 1; s <= n; s++) if (playStand(s + 1000, k).m.score.AWAY) goals++;
+    return goals / n;
+  };
+
+  it('a regular player gives up about 3 in 10, a beginner 4 or 5, and neither spamming nor holding is a shortcut', () => {
+    const regular = allowed(STOP_REGULAR);
+    expect(regular).toBeGreaterThan(0.17);
+    expect(regular).toBeLessThan(0.38);
+    const beginner = allowed(STOP_NEW);
+    expect(beginner).toBeGreaterThan(regular);
+    expect(beginner).toBeLessThan(0.55);
+    expect(allowed(STOP_SPAMMER)).toBeGreaterThan(regular + 0.05);
+    expect(allowed(STOP_LEANER)).toBeGreaterThan(regular + 0.05);
+    expect(allowed(STOP_IDLE)).toBeGreaterThan(0.5);
+  }, 30000);
+
+  it('whole games with live defense finish in about 5 minutes', () => {
+    let minutes = 0;
+    for (let s = 1; s <= 8; s++) {
+      const g = playGame(s, REGULAR, Infinity, STOP_REGULAR);
+      expect(g.m.state).toBe('FINAL');
+      minutes += g.minutes / 8;
+    }
+    expect(minutes).toBeGreaterThan(4);
+    expect(minutes).toBeLessThan(6.2);
+  }, 30000);
+});

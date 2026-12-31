@@ -87,12 +87,13 @@ function drawFinal(r: Renderer, m: Match, touch: boolean): void {
   const stats: [string, number][] = [
     ['SHOTS', s.shots],
     ['SAVES', s.stops],
+    ['STEALS', s.steals],
     ['ANKLES', s.ankles],
     ['FACEOFFS', s.faceoffsWon],
     ['LOST BALLS', s.turnovers],
   ];
   stats.forEach(([label, n], i) => {
-    const x = 36 + i * 62;
+    const x = 30 + i * 52;
     drawText(ctx, String(n), x, 119, PALETTE.TEXT, { scale: 3, align: 'center' });
     drawText(ctx, label, x, 138, PALETTE.NEUTRAL, { align: 'center' });
   });

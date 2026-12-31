@@ -46,8 +46,9 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
   const result = m.shotResult;
   if (pv) drawInset(r, pv.goalieFace, pv.aim, pv.spread, pv.power, pv.type);
   else if (flight) {
-    drawInset(r, flight.goalieFace, flight.aim, null, null, flight.type);
+    drawInset(r, flight.goalieFace, m.flipped ? null : flight.aim, null, null, m.flipped ? null : flight.type);
     drawIncomingBall(r, flight.final, flight.elapsed / flight.path.duration);
+    if (m.saving && !flight.dive) drawText(ctx, o.touch ? 'SWIPE TO SAVE!' : 'DRAG TO SAVE!', W / 2, H - 22, PALETTE.HIGHLIGHT, { scale: 3, align: 'center' });
   } else if (result) drawShotResult(r, result, o.time);
   else if (o.shootPrompt) drawGoalGhost(r, o.shootPrompt);
 
@@ -66,6 +67,7 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
   let smallRow = 0;
   for (const p of m.pops) {
     if (p.big && result) continue; // the result banner says it
+    if (m.saving || (m.flipped && result)) continue; // keep the goal view clear
     const k = p.ttl / p.life;
     const rise = (1 - k) * 8;
     if (p.big) drawText(ctx, p.text, W / 2, 66 - rise, p.color, { scale: 3, align: 'center' });
@@ -77,17 +79,23 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
   if (o.hints && !pv && !flight && !result && !o.shootPrompt && !m.tapsThrough) {
     const y0 = SCOREBOARD_H + 3;
     const boxW = Math.max(...o.hints.map((h) => textWidth(h))) + 8;
-    r.rect(0, y0 - 3, boxW, o.hints.length * 8 + 4, 'rgba(0,0,0,0.45)');
-    o.hints.forEach((h, i) => drawText(ctx, h, 4, y0 + i * 8, PALETTE.TEXT));
+    const x0 = m.flipped ? W - boxW : 0; // the far side from the goal being attacked
+    r.rect(x0, y0 - 3, boxW, o.hints.length * 8 + 4, 'rgba(0,0,0,0.45)');
+    o.hints.forEach((h, i) => drawText(ctx, h, x0 + 4, y0 + i * 8, PALETTE.TEXT));
   }
 
   if (o.debug) drawDebug(r, m, o.fps);
 
   if (o.paused) {
     r.rect(0, 0, W, H, 'rgba(0,0,0,0.6)');
-    drawText(ctx, 'PAUSED', W / 2, 72, PALETTE.TEXT, { scale: 3, align: 'center' });
-    drawText(ctx, 'TAP, ESC OR P TO RESUME', W / 2, 97, PALETTE.TEXT, { align: 'center' });
-    drawText(ctx, 'R = NEW GAME   ` = DEBUG', W / 2, 109, PALETTE.NEUTRAL, { align: 'center' });
+    drawText(ctx, 'PAUSED', W / 2, 62, PALETTE.TEXT, { scale: 3, align: 'center' });
+    drawText(ctx, 'TAP, ESC OR P TO RESUME', W / 2, 87, PALETTE.TEXT, { align: 'center' });
+    drawText(ctx, 'R = NEW GAME   ` = DEBUG', W / 2, 99, PALETTE.NEUTRAL, { align: 'center' });
+    const b = INPUT.DEFENSE_TOGGLE;
+    r.rect(b.x, b.y, b.w, b.h, PALETTE.BOARD);
+    r.strokeRect(b.x, b.y, b.w, b.h, PALETTE.HIGHLIGHT);
+    drawText(ctx, `DEFENSE: ${m.playDefense ? 'PLAY IT' : 'QUICK TEXT'}`, W / 2, b.y + 4, PALETTE.TEXT, { scale: 2, align: 'center' });
+    drawText(ctx, o.touch ? 'TAP HERE TO SWITCH' : 'CLICK HERE OR T TO SWITCH', W / 2, b.y + 18, PALETTE.HIGHLIGHT, { align: 'center' });
   }
 }
 
@@ -176,7 +184,8 @@ function drawShotResult(r: Renderer, s: ShotResult, time: number): void {
   drawInset(r, s.goalieFace, null, null, null, null);
   const p = INSET_PANEL;
   const goal = s.kind === 'GOAL';
-  const color = goal ? PALETTE.HIGHLIGHT : s.kind === 'SAVE' ? PALETTE.BAD : PALETTE.NEUTRAL;
+  const good = goal !== s.against;
+  const color = s.kind === 'WIDE' ? PALETTE.NEUTRAL : goal ? PALETTE.HIGHLIGHT : good ? PALETTE.GOOD : PALETTE.BAD;
   const spot = ballSpot(s.final);
   if (goal) {
     // Rings spreading through the net from where the ball went in.
@@ -188,9 +197,9 @@ function drawShotResult(r: Renderer, s: ShotResult, time: number): void {
   for (let i = 0; i < 3; i++) r.strokeRect(p.x - i, p.y - i, p.w + i * 2, p.h + i * 2, color);
   const h = 34;
   const y = H - h;
-  r.rect(0, y, W, h, goal ? PALETTE.HOME : PALETTE.BOARD);
+  r.rect(0, y, W, h, goal ? (good ? PALETTE.HOME : PALETTE.AWAY) : PALETTE.BOARD);
   r.rect(0, y, W, 2, color);
-  drawText(r.ctx, s.kind === 'SAVE' ? 'SAVED' : `${s.kind}!`, W / 2, y + 4, color, { scale: 5, align: 'center' });
+  drawText(r.ctx, s.kind === 'SAVE' ? (s.against ? 'YOU SAVED IT!' : 'SAVED') : goal && s.against ? 'THEY SCORE' : `${s.kind}!`, W / 2, y + 4, color, { scale: 5, align: 'center' });
 }
 
 function drawInset(

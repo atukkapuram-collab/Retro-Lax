@@ -43,7 +43,7 @@ function matchAfter(kind: string, u: number, h: number): Match {
 describe('3v3', () => {
   it('has three runners a side, each marked by one defender', () => {
     const m = new Match(1);
-    expect(m.homeAttackers()).toHaveLength(3);
+    expect(m.attackers()).toHaveLength(3);
     expect(m.defenders()).toHaveLength(3);
     expect(new Set(m.defenders().map((d) => d.marksId)).size).toBe(3);
   });

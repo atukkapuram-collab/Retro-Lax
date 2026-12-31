@@ -1,7 +1,9 @@
 /**
  * The on-field prototype, with no canvas code, so it can be unit-tested headless.
  *
- * Team A is played live. When Team B gets the ball: CPU (simulated attack) → CPU_RESULT → your ball.
+ * Both teams' possessions are LIVE; `side` says whether you're attacking or defending. The attack always
+ * runs toward small y: on defense the lineup swaps teams and the camera shows the field from the other
+ * end (`flipped`). With playDefense off, Team B's turn is CPU (text you tap through) → CPU_RESULT.
  *
  * Flow: LIVE (you carry the ball; aiming a pass or shot slows time) → a terminal result
  * (GOAL / SAVE / WIDE / PICKED OFF / TURNOVER / OUT) → RESULT pause → the other team's ball.
@@ -10,12 +12,13 @@
  * Around that, a game: FACEOFF at the start of each quarter and after every goal, a BREAK when a
  * quarter runs out, sudden-death overtime if it's tied, then FINAL. nextPhase() decides what's next.
  */
-import { BALL, CHECK, CLOCK, CPU_ATTACK, DEFENDER, DIFFICULTY, DODGE, FIELD, GOALIE, HUD, PASS, PROTOTYPE, SHOT, TEAMMATE, TIME } from '../data/balance';
+import { ATTACK, BALL, CHECK, CLEAR_SPOTS, CLOCK, CPU_ATTACK, DEFENDER, DIFFICULTY, DODGE, FIELD, GOALIE, HUD, PASS, PROTOTYPE, SHOT, STOP, TEAMMATE, TIME } from '../data/balance';
 import { PALETTE } from '../data/palette';
+import { mirror } from '../core/camera';
 import { Rng } from '../core/rng';
 import { add, clamp, dist, len, limit, norm, rotate, scale, sub, vec, type Vec, type Vec3 } from '../core/vec';
 import { createBall, createPlayers, type Ball, type FacePoint, type Player, type ShotType, type Team } from './entities';
-import { GOAL_CENTER, GOAL_LINE_Y, MIDFIELD_Y, aroundCrease, clampToField, distToGoal, inShootingRange, isInField, pushOutOfCrease } from './field';
+import { GOAL_CENTER, GOAL_LINE_Y, MIDFIELD_Y, RESTRAINING_Y, aroundCrease, clampToField, distToGoal, inShootingRange, isInField, pushOutOfCrease } from './field';
 import { createFaceoff, stepFaceoff, tapFaceoff, type Faceoff } from './faceoff';
 import { arrive, carryPos, maxSpeed, resolveCollisions, stepLooseBall, stepPlayer } from './physics';
 import {
@@ -44,7 +47,8 @@ import {
 } from './shooting';
 import { PositionHistory, defenderReaction, markTarget, pursue } from './ai/defender';
 import { blockChance, carelessRate, containTarget, cushion, inShotLane, isBeaten, pokeChance, type CarrierRead } from './ai/checks';
-import { goalieHome, goalieReactionDelay, saveChance, stepFacePoint } from './ai/goalie';
+import { createAttackBrain, pickShot, stepAttack, type AttackBrain } from './ai/attacker';
+import { diveSaveChance, diveTarget, goalieHome, goalieReactionDelay, saveChance, stepDive, stepFacePoint } from './ai/goalie';
 import { createTeammateBrain, teammateTarget, type TeammateBrain } from './ai/teammate';
 
 export type ResultKind = 'GOAL' | 'SAVE' | 'WIDE' | 'PICKED OFF' | 'TURNOVER' | 'OUT' | 'SHOT CLOCK';
@@ -107,11 +111,13 @@ export interface Stats {
   catches: number;
   /** Team B shots your goalie saved. */
   stops: number;
+  /** Balls you took away on defense. */
+  steals: number;
   faceoffsWon: number;
 }
 
 const noStats = (): Stats => ({
-  goals: 0, shots: 0, saves: 0, wide: 0, posts: 0, turnovers: 0, strips: 0, slides: 0, blocks: 0, ankles: 0, passes: 0, catches: 0, stops: 0, faceoffsWon: 0,
+  goals: 0, shots: 0, saves: 0, wide: 0, posts: 0, turnovers: 0, strips: 0, slides: 0, blocks: 0, ankles: 0, passes: 0, catches: 0, stops: 0, steals: 0, faceoffsWon: 0,
 });
 
 export interface DebugInfo {
@@ -180,7 +186,12 @@ export interface ShotResult {
   kind: 'GOAL' | 'SAVE' | 'WIDE';
   final: FacePoint;
   goalieFace: FacePoint;
+  /** Team B took it. */
+  against: boolean;
 }
+
+/** The same lineup with the teams swapped: Team B attacks, you defend. */
+const DEFENSE_LINEUP = PROTOTYPE.PLAYERS.map((p) => ({ ...p, team: (p.team === 'HOME' ? 'AWAY' : 'HOME') as Team }));
 
 export class Match {
   readonly rng: Rng;
@@ -196,6 +207,11 @@ export class Match {
   /** Joystick / keyboard direction, length 0..1. */
   moveIntent: Vec = vec();
   stats: Stats = noStats();
+  /** Team B's numbers from the possessions you defended. */
+  theirStats: Stats = noStats();
+  side: 'OFFENSE' | 'DEFENSE' = 'OFFENSE';
+  /** Play Team B's possessions live, or tap through them as text. The game turns this on. */
+  playDefense = false;
   score: Record<Team, number> = { HOME: 0, AWAY: 0 };
   /** One entry per quarter played, plus one for overtime. */
   scoreByQuarter: Record<Team, number>[] = [{ HOME: 0, AWAY: 0 }];
@@ -221,6 +237,12 @@ export class Match {
   dodging = { time: 0, dir: vec(), cooldown: 0, exposed: 0 };
   /** Who the last slide left open. */
   leftOpenId: string | null = null;
+  /** Your moves on defense. `body` is held; the rest are seconds left. */
+  stopping = { body: false, lunge: 0, dir: vec(), recover: 0, cooldown: 0 };
+  /** Team B's ball carrier's thinking. */
+  attack: AttackBrain | null = null;
+  /** Real seconds since the match was created. */
+  realTime = 0;
   private slowmo = 0;
   private beatenFor = 0;
   private slideCooldown = 0;
@@ -240,6 +262,7 @@ export class Match {
   /** A fresh game from the opening faceoff. (A new Match starts straight in live play.) */
   newGame(): void {
     this.stats = noStats();
+    this.theirStats = noStats();
     this.score = { HOME: 0, AWAY: 0 };
     this.scoreByQuarter = [{ HOME: 0, AWAY: 0 }];
     this.quarter = 1;
@@ -251,7 +274,7 @@ export class Match {
   }
 
   private startPeriod(): void {
-    this.clock = CLOCK.QUARTER_SECONDS;
+    this.clock = this.playDefense ? CLOCK.LIVE_QUARTER_SECONDS : CLOCK.QUARTER_SECONDS;
     this.periodOver = false;
     this.startFaceoff();
   }
@@ -282,8 +305,7 @@ export class Match {
       return;
     }
     this.faceoff = null;
-    this.possession = 'AWAY';
-    this.startCpuAttack();
+    this.startTheirBall();
   }
 
   /** What follows a finished play. */
@@ -293,7 +315,8 @@ export class Match {
       this.pausePlay('FINAL', CLOCK.FINAL_TAP_GUARD);
     } else if (this.periodOver) this.pausePlay('BREAK', CLOCK.BREAK_TIME);
     else if (this.justScored) this.startFaceoff();
-    else if (this.state === 'RESULT' && this.possession === 'AWAY') this.startCpuAttack();
+    else if (this.state === 'RESULT' && this.possession === 'AWAY') this.startTheirBall();
+    else if (this.flipped) this.startClear();
     else {
       this.resetPlay();
       this.pop('OUR BALL', 'good', false);
@@ -316,15 +339,76 @@ export class Match {
     this.justScored = true;
   }
 
+  /** Your ball, out top. */
   resetPlay(): void {
+    this.startPossession('OFFENSE');
+  }
+
+  private startTheirBall(): void {
+    this.possession = 'AWAY';
+    if (this.playDefense) this.startDefense();
+    else this.startCpuAttack();
+  }
+
+  startDefense(): void {
+    this.startPossession('DEFENSE');
+    for (const p of [this.carrier, this.controlled]) if (p) p.pos.y += ATTACK.START_BACK;
+    this.history.clear();
+    this.shotClock = CLOCK.DEFENSE_SHOT_CLOCK;
+    this.pops = [];
+    this.pop('DEFENSE!', 'bad', false);
+  }
+
+  /** After a stop: you bring it up from your own end. */
+  private startClear(): void {
+    this.startPossession('OFFENSE');
+    for (const p of this.players) {
+      const at = CLEAR_SPOTS[p.id];
+      if (at) p.pos = { ...at };
+    }
+    this.giveBall(this.controlled ?? this.players[0]);
+    this.history.clear();
+    this.shotClock = CLOCK.CLEAR_SHOT_CLOCK;
+    this.pop('OUR BALL - RUN IT UP', 'good', false);
+  }
+
+  /** You won it mid-play: everyone stays where they are and the attack turns around. */
+  private takeOver(winner: Player): void {
+    const defenders = this.defenders();
+    const attackers = this.attackers();
+    const ourOrder = [winner, ...defenders.filter((d) => d !== winner)];
+    const theirOrder = ourOrder.map((d) => attackers.find((a) => a.id === d.marksId) ?? attackers[0]);
+    const stick = this.moveIntent;
+    this.stats.steals++;
+    this.startPossession('OFFENSE');
+    const place = (p: Player, was: Player): void => {
+      p.pos = mirror(was.pos);
+      p.vel = scale(was.vel, -1);
+      p.facing = scale(was.facing, -1);
+      p.stun = was.stun;
+    };
+    this.attackers().forEach((p, i) => place(p, ourOrder[i]));
+    this.defenders().forEach((p, i) => place(p, theirOrder[i]));
+    this.moveIntent = scale(stick, -1);
+    this.giveBall(this.controlled ?? this.players[0]);
+    this.history.clear();
+    this.shotClock = CLOCK.CLEAR_SHOT_CLOCK;
+    this.pop('RUN IT UP', 'good', false);
+  }
+
+  private startPossession(side: 'OFFENSE' | 'DEFENSE'): void {
     const j = PROTOTYPE.START_JITTER;
-    this.players = createPlayers(PROTOTYPE.PLAYERS, () => this.rng.range(-j, j));
+    this.side = side;
+    this.players = createPlayers(side === 'OFFENSE' ? PROTOTYPE.PLAYERS : DEFENSE_LINEUP, () => this.rng.range(-j, j));
+    if (side === 'DEFENSE') for (const p of this.players) p.facing = p.role === 'ATT' ? { x: 0, y: -1 } : { x: 0, y: 1 };
+    this.stopping = { body: false, lunge: 0, dir: vec(), recover: 0, cooldown: 0 };
+    this.attack = side === 'DEFENSE' ? createAttackBrain(this.rng) : null;
     this.ball = createBall();
     const starterId = PROTOTYPE.PLAYERS.find((p) => p.hasBall)?.id;
     const carrier = this.players.find((p) => p.id === starterId) ?? this.players[0];
     carrier.facing = norm(sub(GOAL_CENTER, carrier.pos));
     this.giveBall(carrier);
-    this.controlledId = carrier.id;
+    this.controlledId = side === 'OFFENSE' ? carrier.id : (this.defenders().find((d) => d.marksId === carrier.id)?.id ?? '');
     this.state = 'LIVE';
     this.resultTimer = 0;
     this.lastResult = null;
@@ -343,7 +427,7 @@ export class Match {
     this.passesTo.clear();
     this.history.clear();
     this.brains.clear();
-    for (const p of this.homeAttackers()) this.brains.set(p.id, createTeammateBrain(this.rng, p.pos));
+    for (const p of this.attackers()) this.brains.set(p.id, createTeammateBrain(this.rng, p.pos));
   }
 
   /* ───────────── Queries ───────────── */
@@ -361,8 +445,19 @@ export class Match {
     return this.player(this.controlledId);
   }
 
-  homeAttackers(): Player[] {
-    return this.players.filter((p) => p.team === 'HOME');
+  /** The attack always runs toward small y, so on defense the camera shows the field from the other end. */
+  get flipped(): boolean {
+    return this.side === 'DEFENSE';
+  }
+
+  /** Numbers for whichever team is attacking. */
+  private get book(): Stats {
+    return this.flipped ? this.theirStats : this.stats;
+  }
+
+  /** The three field players of the attacking team. */
+  attackers(): Player[] {
+    return this.players.filter((p) => p.role === 'ATT');
   }
 
   defenders(): Player[] {
@@ -376,7 +471,7 @@ export class Match {
   }
 
   teammatesOf(p: Player): Player[] {
-    return this.homeAttackers().filter((a) => a.id !== p.id);
+    return this.attackers().filter((a) => a.id !== p.id);
   }
 
   canPass(): boolean {
@@ -389,7 +484,19 @@ export class Match {
     return this.canPass() && !!c && inShootingRange(c.pos);
   }
 
+  /** Whether presses mean defensive moves (or a save) right now. */
+  canDefend(): boolean {
+    return this.state === 'LIVE' && this.flipped;
+  }
+
+  /** A Team B shot is on its way and you're the goalie. */
+  get saving(): boolean {
+    return this.canDefend() && this.ball.state === 'SHOT';
+  }
+
   timeScale(): number {
+    // Every shot at you takes the same real time to arrive, long enough to read and react.
+    if (this.saving && this.ball.shot) return Math.min(1, this.ball.shot.path.duration / STOP.SAVE_TIME);
     const drama = this.slowmo > 0 ? DODGE.SLOWMO_SCALE : 1;
     if (!this.aim) return drama;
     return this.aim.kind === 'PASS' ? TIME.BULLET_SCALE_PASS : TIME.BULLET_SCALE_SHOT;
@@ -480,6 +587,131 @@ export class Match {
     return true;
   }
 
+  /* ───────────── Defense API (called by controls) ───────────── */
+
+  private canMakeMove(): Player | null {
+    const d = this.controlled;
+    if (!this.canDefend() || this.saving || !d || d.role !== 'DEF' || d.stun > 0) return null;
+    return this.stopping.recover > 0 || this.stopping.cooldown > 0 || this.stopping.lunge > 0 ? null : d;
+  }
+
+  /** Tap: one quick jab. Lands or misses right away; a miss leaves you off balance. */
+  poke(): boolean {
+    const d = this.canMakeMove();
+    const c = this.carrier;
+    if (!d) return false;
+    d.poke = { phase: 'RECOVER', time: CHECK.RECOVER }; // draws the jab
+    this.stopping.cooldown = STOP.POKE_RECOVER + STOP.POKE_COOLDOWN;
+    if (c && dist(c.pos, d.pos) <= CHECK.REACH && !this.attack?.burst) {
+      d.facing = norm(sub(c.pos, d.pos));
+      const read = { ...this.readCarrier(d, c), shooting: this.attack?.windup != null };
+      const cue = this.attack?.tell || read.shooting ? STOP.TELL_BONUS : 1;
+      if (this.rng.chance(Math.min(CHECK.HIT_MAX, pokeChance(read, d.ratings.defense, c.ratings.stickSkill, false) * STOP.POKE_HIT * cue))) {
+        this.strip(d, c);
+        return true;
+      }
+    }
+    this.stopping.recover = STOP.POKE_RECOVER;
+    return true;
+  }
+
+  /** Hold: lean on the carrier. */
+  setBody(on: boolean): void {
+    this.stopping.body = on && this.canDefend() && !this.saving;
+  }
+
+  /** Swipe: a burst that way with the stick out. */
+  lunge(dir: Vec): boolean {
+    if (!this.canMakeMove() || len(dir) === 0) return false;
+    this.stopping = { body: false, lunge: STOP.LUNGE_TIME, dir: norm(dir), recover: 0, cooldown: 0 };
+    return true;
+  }
+
+  /** Swipe while a shot is coming: `dir` is on the goal face, x right and y up. One try per shot. */
+  dive(dir: Vec): boolean {
+    const s = this.ball.shot;
+    if (!this.saving || !s || s.dive || len(dir) === 0) return false;
+    s.dive = diveTarget(s.goalieFace, dir, clampToFrame(s.final));
+    return true;
+  }
+
+  private bodying(): boolean {
+    const d = this.controlled;
+    const c = this.carrier;
+    return this.flipped && this.stopping.body && this.stopping.recover <= 0 && !!d && d.stun <= 0 && !!c && dist(d.pos, c.pos) <= STOP.BODY_RANGE;
+  }
+
+  /** Who you're playing as: whoever guards the ball, or is closest to it when it's loose. */
+  private updateControl(): void {
+    const ball = this.ball;
+    const manId = ball.state === 'PASS' ? ball.pass?.receiverId : this.carrier?.id;
+    let next = this.defenders().find((d) => d.marksId === manId);
+    if (ball.state === 'LOOSE') {
+      const near = this.nearest(this.defenders().filter((d) => d.stun <= 0), ball.pos);
+      const me = this.controlled;
+      if (near && (!me || me.stun > 0 || dist(near.pos, ball.pos) + STOP.SWITCH_LEAD < dist(me.pos, ball.pos))) next = near;
+    }
+    if (!next || next.id === this.controlledId) return;
+    this.controlledId = next.id;
+    this.stopping = { ...this.stopping, lunge: 0, recover: 0, cooldown: 0 };
+  }
+
+  private updateDefense(dt: number): void {
+    const g = this.stopping;
+    const wasLunging = g.lunge > 0;
+    g.lunge = Math.max(0, g.lunge - dt);
+    g.recover = Math.max(0, g.recover - dt);
+    g.cooldown = Math.max(0, g.cooldown - dt);
+    if (wasLunging && g.lunge === 0) {
+      g.recover = STOP.LUNGE_RECOVER;
+      g.cooldown = STOP.LUNGE_RECOVER + STOP.LUNGE_COOLDOWN;
+    }
+    const d = this.controlled;
+    if (d?.poke) {
+      d.poke.time -= dt;
+      if (d.poke.time <= 0) d.poke = null;
+    }
+    const c = this.carrier;
+    if (!d || !c || !this.attack || c.role !== 'ATT') return;
+
+    const bodied = this.bodying();
+    const plan = stepAttack(this.attack, {
+      carrier: c,
+      onBall: this.defenders().find((p) => p.marksId === c.id) ?? null,
+      defenders: this.defenders(),
+      teammates: this.teammatesOf(c),
+      leftOpenId: this.leftOpenId,
+      bodied,
+      offBalance: g.recover > 0 && d.marksId === c.id,
+      shotClock: this.shotClock,
+    }, this.rng, dt);
+    c.desiredVel = scale(plan.move, this.topSpeed(c, true));
+
+    if (plan.rolled) {
+      d.stun = STOP.ROLL_STUN;
+      g.body = false;
+      this.pop('ROLLED YOU!', 'good', false);
+    } else if (bodied) {
+      c.desiredVel = add(scale(c.desiredVel, STOP.BODY_SLOW), scale(norm(sub(c.pos, d.pos)), STOP.BODY_PUSH));
+    }
+    // Lunging into a dodge stops it cold.
+    if (g.lunge > 0 && this.attack.burst && dist(d.pos, c.pos) <= STOP.LUNGE_CUT_OFF) {
+      this.attack.burst = null;
+      c.vel = vec();
+      g.lunge = 0;
+      if (this.rng.chance(STOP.LUNGE_STRIP)) this.strip(d, c);
+      else this.pop('CUT OFF!', 'bad', false);
+      return;
+    }
+    if (plan.shoot) this.doShot({ kind: 'SHOT', ...pickShot(this.rng), realTime: 0, power: 1 });
+    else if (plan.passTo) {
+      const to = add(plan.passTo.pos, scale(plan.passTo.vel, 0.4));
+      this.doPass({ kind: 'PASS', pull: scale(sub(c.pos, to), PASS.MAX_PULL_PX / PASS.MAX_THROW_YD), realTime: 0 });
+      this.attack = createAttackBrain(this.rng);
+      this.leftOpenId = null;
+    }
+  }
+
   /* ───────────── Previews for rendering ───────────── */
 
   /** Where the current pull would throw, and who would go for it. Null until the pull is long enough. */
@@ -525,6 +757,7 @@ export class Match {
   /** simDt is scaled by bullet time; realDt is not (used for aim timers and pauses). */
   step(simDt: number, realDt: number): void {
     this.time += simDt;
+    this.realTime += realDt;
     this.updatePops(realDt);
     if (this.state === 'FACEOFF' || this.state === 'BREAK' || this.state === 'FINAL') {
       this.updateStoppage(realDt);
@@ -542,7 +775,8 @@ export class Match {
 
     for (const p of this.players) p.desiredVel = vec();
     const ctrl = this.controlled;
-    if (ctrl && this.state === 'LIVE') {
+    if (this.canDefend()) this.updateControl();
+    if (ctrl && this.state === 'LIVE' && !this.flipped) {
       ctrl.desiredVel = scale(limit(this.moveIntent, 1), maxSpeed(ctrl, this.carrier === ctrl));
       if (this.dodging.time > 0) ctrl.desiredVel = scale(this.dodging.dir, this.topSpeed(ctrl, true));
       // Thumb off the stick: go get a loose ball.
@@ -551,6 +785,10 @@ export class Match {
       }
     }
     this.updateAI(simDt);
+    if (this.canDefend()) {
+      this.steerDefender();
+      this.updateDefense(simDt);
+    }
 
     const carrier = this.carrier;
     for (const p of this.players) stepPlayer(p, simDt, this.topSpeed(p, p === carrier));
@@ -588,14 +826,35 @@ export class Match {
     }
   }
 
+  /** Your thumb steers; with it off the stick, the AI target from updateAI stands. */
+  private steerDefender(): void {
+    const d = this.controlled;
+    if (!d) return;
+    const top = this.topSpeed(d, false);
+    if (this.stopping.lunge > 0) d.desiredVel = scale(this.stopping.dir, top);
+    else if (len(this.moveIntent) > 0) d.desiredVel = scale(limit(this.moveIntent, 1), top);
+    else if (this.ball.state !== 'LOOSE') d.desiredVel = limit(d.desiredVel, top * STOP.ASSIST_SPEED);
+    if (this.carrier && this.stopping.lunge <= 0) d.facing = norm(sub(this.carrier.pos, d.pos));
+  }
+
   private topSpeed(p: Player, carrying: boolean): number {
     if (p.role === 'GOALIE') return GOALIE.MOVE_SPEED;
     const s = maxSpeed(p, carrying);
+    if (this.flipped) {
+      if (p.role === 'ATT') return carrying && this.attack?.burst ? s * ATTACK.BURST_SPEED : s;
+      if (p.id !== this.controlledId) return s * DEFENDER.SPEED_MULT;
+      const g = this.stopping;
+      return s * (g.lunge > 0 ? STOP.LUNGE_SPEED : g.recover > 0 ? CHECK.RECOVER_SPEED : g.body ? STOP.BODY_SPEED : 1);
+    }
     if (p.id === this.controlledId) {
       if (this.dodging.time > 0) return s * DODGE.SPEED_MULT;
       if (this.dodging.exposed > 0) return s * DODGE.EXPOSED_SPEED;
     }
-    return p.role === 'DEF' ? s * DEFENDER.SPEED_MULT : s;
+    if (p.role !== 'DEF') return s;
+    // Riding you after a turnover: they sprint until they're back between you and the goal.
+    const man = this.player(p.marksId);
+    const behind = !!man && man.pos.y > RESTRAINING_Y && distToGoal(p.pos) > distToGoal(man.pos) - 2;
+    return s * DEFENDER.SPEED_MULT * (behind ? ATTACK.CHASE_BOOST : 1);
   }
 
   private updateTimers(dt: number): void {
@@ -634,7 +893,7 @@ export class Match {
     this.shotClock = Math.max(0, this.shotClock - simDt);
     if (this.shotClock > 0) return;
     if (this.ball.state !== 'HELD') this.killBall();
-    this.stats.turnovers++;
+    this.book.turnovers++;
     this.pop('SHOT CLOCK', 'bad', true);
     this.endPlay('SHOT CLOCK');
   }
@@ -747,17 +1006,17 @@ export class Match {
     // Home players the user isn't controlling.
     // While a pass is in the air, everyone else spaces around the player it's going to.
     const hub = ball.state === 'PASS' ? this.player(ball.pass?.receiverId ?? null) : carrier;
-    const homeChaser = loose ? this.nearest(this.homeAttackers(), ball.pos) : null;
-    for (const att of this.homeAttackers()) {
-      if (att.id === this.controlledId) continue;
+    const homeChaser = loose ? this.nearest(this.attackers(), ball.pos) : null;
+    for (const att of this.attackers()) {
+      if (att.id === this.controlledId || (this.flipped && att === carrier)) continue;
       let target: Vec = att.pos;
       if (ball.state === 'PASS' && ball.pass?.receiverId === att.id) {
         target = ball.pass.target;
       } else if (loose && homeChaser === att) {
         target = ball.pos;
-      } else if (this.state === 'LIVE' && hub && hub.team === 'HOME') {
+      } else if (this.state === 'LIVE' && hub && hub.role === 'ATT') {
         const brain = this.brains.get(att.id);
-        const others = this.homeAttackers().filter((p) => p !== att && p !== hub);
+        const others = this.attackers().filter((p) => p !== att && p !== hub);
         const taken = others.map((p) => this.brains.get(p.id)?.spot ?? p.pos);
         const otherCutting = others.some((p) => p.cutting);
         if (brain) target = teammateTarget(brain, att, hub, defenders, this.rng, dt, { taken, otherCutting });
@@ -770,8 +1029,8 @@ export class Match {
 
     // Defenders: man-to-man with a reaction delay; the nearest one chases loose balls.
     const defChaser = loose ? this.nearest(defenders, ball.pos) : null;
-    if (this.state === 'LIVE' && carrier?.team === 'HOME') this.updateSlide(carrier, dt);
-    else for (const d of defenders) d.poke = null;
+    if (this.state === 'LIVE' && carrier?.role === 'ATT') this.updateSlide(carrier, dt);
+    else if (!this.flipped) for (const d of defenders) d.poke = null;
     for (const d of defenders) {
       if (carrier === d || d.stun > 0) continue; // a defender holding the ball just stands (play is over)
       const react = defenderReaction(d.ratings.defense);
@@ -797,11 +1056,11 @@ export class Match {
       if (carrier !== man) {
         d.desiredVel = pursue(d.pos, markTarget(seen, ballPos), manVel, top);
         d.exposure = 0;
-        d.poke = null;
+        if (d.id !== this.controlledId) d.poke = null;
         continue;
       }
       const target = containTarget(seen, cushion(seen, len(manVel) / maxSpeed(man, true)));
-      this.updatePoke(d, man, dt);
+      if (!this.flipped) this.updatePoke(d, man, dt); // on defense, pokes are yours to throw
       if (this.carrier !== man) continue; // knocked it loose
       const pace = !d.poke ? 1 : d.poke.phase === 'WINDUP' ? CHECK.WINDUP_SPEED : CHECK.RECOVER_SPEED;
       d.desiredVel = pursue(d.pos, target, manVel, top * pace);
@@ -835,7 +1094,7 @@ export class Match {
     help.marksId = carrier.id;
     this.beatenFor = 0;
     this.slideCooldown = DEFENDER.SLIDE_COOLDOWN;
-    this.stats.slides++;
+    this.book.slides++;
     this.leftOpenId = open?.id ?? null;
     if (open) open.callTimer = TEAMMATE.CALL_DURATION;
   }
@@ -889,7 +1148,7 @@ export class Match {
     c.scoopLock = CHECK.FUMBLE_TIME;
     d.scoopLock = CHECK.POKER_FUMBLE_TIME;
     this.aim = null;
-    this.stats.strips++;
+    this.book.strips++;
     this.pop('STRIPPED!', 'bad', false);
   }
 
@@ -1009,7 +1268,7 @@ export class Match {
       closest: Infinity,
     };
     this.passesTo.set(recv.id, (this.passesTo.get(recv.id) ?? 0) + 1);
-    this.stats.passes++;
+    this.book.passes++;
   }
 
   private updatePass(dt: number): void {
@@ -1032,15 +1291,20 @@ export class Match {
     // Interception: one roll per defender, only when the ball is low enough to reach.
     if (f.age > PASS.RELEASE_GRACE && b.z < PASS.STICK_REACH_Z) {
       for (const d of this.defenders()) {
-        if (d.stun > 0 || f.rolled.has(d.id) || dist(d.pos, b.pos) > PASS.INTERCEPT_RADIUS) continue;
+        const lunging = this.flipped && d.id === this.controlledId && this.stopping.lunge > 0;
+        if (d.stun > 0 || (f.rolled.has(d.id) && !lunging) || dist(d.pos, b.pos) > (lunging ? STOP.LUNGE_REACH : PASS.INTERCEPT_RADIUS)) continue;
         f.rolled.add(d.id);
-        const ip = interceptChance(d.ratings.defense) * (1 + PASS.READ_BONUS * this.readsOn(f.receiverId));
+        const ip = lunging ? STOP.LUNGE_PICK : interceptChance(d.ratings.defense) * (1 + PASS.READ_BONUS * this.readsOn(f.receiverId));
         this.debug.lastInterceptP = ip;
         if (!this.rng.chance(ip)) continue;
-        if (this.rng.chance(PASS.PICK_OFF_SHARE)) {
+        if (lunging || this.rng.chance(PASS.PICK_OFF_SHARE)) {
           this.giveBall(d);
-          this.stats.turnovers++;
+          this.book.turnovers++;
           this.pop('PICKED OFF', 'bad', true);
+          if (this.flipped) {
+            this.takeOver(d);
+            return;
+          }
           this.endPlay('PICKED OFF');
         } else {
           const v = add(scale(f.vel, PASS.KNOCKDOWN_SPEED_KEEP), this.rng.pointInCircle(2));
@@ -1081,9 +1345,9 @@ export class Match {
     this.debug.lastCatchP = p;
     if (this.rng.chance(p)) {
       this.giveBall(r);
-      this.controlledId = r.id;
+      if (!this.flipped) this.controlledId = r.id;
       r.cutting = false;
-      this.stats.catches++;
+      this.book.catches++;
     } else {
       const v = add(scale(b.vel, PASS.DROP_SPEED_KEEP), this.rng.pointInCircle(1));
       this.toLoose();
@@ -1102,9 +1366,10 @@ export class Match {
   private doShot(aim: ShotAim): void {
     const s = this.carrier;
     if (!s) return;
-    this.stats.shots++;
+    this.book.shots++;
     const blocker = this.shotBlocker(s);
-    if (blocker && this.rng.chance(blockChance(blocker.ratings.defense))) {
+    const diving = this.flipped && blocker?.id === this.controlledId && this.stopping.lunge > 0;
+    if (blocker && this.rng.chance(diving ? STOP.LUNGE_BLOCK : blockChance(blocker.ratings.defense))) {
       this.block(blocker, s);
       return;
     }
@@ -1134,7 +1399,9 @@ export class Match {
       speed,
       goalieFace: { u: clamp(projectToFace(sp, g.pos), -1, 1), h: GOALIE.READY_H },
       reactAt: goalieReactionDelay(g.ratings.goaltending),
+      dive: null,
     };
+    this.setBody(false);
   }
 
   /** The defender squarely in the way of a shot, if there is one. */
@@ -1152,7 +1419,7 @@ export class Match {
     b.vz = CHECK.POP_VZ;
     s.scoopLock = CHECK.FUMBLE_TIME;
     d.scoopLock = CHECK.POKER_FUMBLE_TIME;
-    this.stats.blocks++;
+    this.book.blocks++;
     this.pop('BLOCKED!', 'bad', false);
   }
 
@@ -1161,7 +1428,11 @@ export class Match {
     const s = b.shot;
     if (!s) return;
     s.elapsed += dt;
-    if (s.elapsed >= s.reactAt) {
+    if (this.flipped) {
+      // Your save: nothing happens unless you swipe.
+      const real = dt / this.timeScale();
+      if (s.dive) s.goalieFace = stepDive(s.goalieFace, s.dive, STOP.DIVE_SPEED * real);
+    } else if (s.elapsed >= s.reactAt) {
       s.goalieFace = stepFacePoint(s.goalieFace, clampToFrame(s.final), dt, this.goalie().ratings.goaltending);
     }
     const t = s.elapsed / s.path.duration;
@@ -1188,13 +1459,13 @@ export class Match {
       b.state = 'DEAD';
       b.vel = scale(dir, s.speed * SHOT.WIDE_CARRY_SPEED_KEEP);
       b.vz = 0;
-      this.stats.wide++;
-      this.shotResult = { kind: 'WIDE', final: s.final, goalieFace: s.goalieFace };
+      this.book.wide++;
+      this.shotResult = { kind: 'WIDE', final: s.final, goalieFace: s.goalieFace, against: this.flipped };
       this.pop('WIDE', 'neutral', true);
       // PRD §3.3: the team with the runner closest to where it goes out gets it, so backing up shots matters.
       const out = dir.y < 0 ? add(b.pos, scale(dir, b.pos.y / -dir.y)) : b.pos;
       const runner = this.nearest(this.players.filter((p) => p.role !== 'GOALIE'), out);
-      this.endPlay('WIDE', runner?.team ?? 'AWAY');
+      this.endPlay('WIDE', runner?.team);
       return;
     }
 
@@ -1204,20 +1475,22 @@ export class Match {
       b.vel = scale(back, SHOT.POST_REBOUND_SPEED);
       b.vz = SHOT.POST_REBOUND_VZ;
       b.pos = add(b.pos, scale(back, 0.3));
-      this.stats.posts++;
-      this.shotClock = CLOCK.SHOT_CLOCK;
+      this.book.posts++;
+      this.shotClock = this.flipped ? CLOCK.DEFENSE_SHOT_CLOCK : CLOCK.SHOT_CLOCK;
       this.pop('CLANK!', 'warn', true);
       return;
     }
 
     const g = this.goalie();
-    const p = saveChance({ face: s.goalieFace, shot: clampToFrame(s.final), type: s.type, goaltending: g.ratings.goaltending });
+    const shot = clampToFrame(s.final);
+    const p = this.flipped ? diveSaveChance(s.goalieFace, shot) : saveChance({ face: s.goalieFace, shot, type: s.type, goaltending: g.ratings.goaltending });
     this.debug.lastSaveP = p;
     if (this.rng.chance(p)) {
       this.giveBall(g);
-      this.stats.saves++;
+      this.book.saves++;
+      if (this.flipped) this.stats.stops++;
       // Drawn with the stick on the ball, since that's what the save roll decided.
-      this.shotResult = { kind: 'SAVE', final: s.final, goalieFace: clampToFrame(s.final) };
+      this.shotResult = { kind: 'SAVE', final: s.final, goalieFace: shot, against: this.flipped };
       this.pop('SAVE!', 'bad', true);
       this.endPlay('SAVE');
     } else {
@@ -1226,9 +1499,9 @@ export class Match {
       b.z = Math.min(end.z, 0.6);
       b.vel = vec();
       b.vz = 0;
-      this.stats.goals++;
-      this.addGoal('HOME');
-      this.shotResult = { kind: 'GOAL', final: s.final, goalieFace: beatenFace(s.goalieFace, s.final) };
+      this.book.goals++;
+      this.addGoal(this.flipped ? 'AWAY' : 'HOME');
+      this.shotResult = { kind: 'GOAL', final: s.final, goalieFace: beatenFace(s.goalieFace, s.final), against: this.flipped };
       this.pop('GOAL!', 'good', true);
       this.endPlay('GOAL');
     }
@@ -1249,6 +1522,18 @@ export class Match {
     }
     if (!best) return;
     this.giveBall(best);
+    if (this.flipped) {
+      if (best.role === 'ATT') {
+        this.attack = createAttackBrain(this.rng);
+        this.pop('THEY GOT IT', 'good', false);
+      } else {
+        this.book.turnovers++;
+        this.pop('GROUND BALL!', 'bad', true);
+        if (best.role === 'DEF') this.takeOver(best);
+        else this.endPlay('TURNOVER');
+      }
+      return;
+    }
     if (best.team === 'HOME') {
       this.controlledId = best.id;
       this.pop('SCOOP!', 'good', false);
@@ -1264,27 +1549,28 @@ export class Match {
     const b = this.ball;
     const exit = clampToField(b.pos, 0);
     const best = this.nearest(this.players, exit);
-    if (best && best.team === 'HOME') {
+    if (best?.role === 'ATT') {
       let spot = clampToField(exit, BALL.OUT_OF_BOUNDS_INSET);
       spot = pushOutOfCrease(spot, best.radius);
       best.pos = spot;
       best.vel = vec();
       best.facing = norm(sub(GOAL_CENTER, spot));
       this.giveBall(best);
-      this.controlledId = best.id;
-      this.pop('OUT - OUR BALL', 'good', false);
+      if (this.flipped) this.attack = createAttackBrain(this.rng);
+      else this.controlledId = best.id;
+      this.pop(this.flipped ? 'OUT - THEIR BALL' : 'OUT - OUR BALL', 'good', false);
     } else {
       b.state = 'DEAD';
       b.ownerId = null;
       b.vel = vec();
       b.vz = 0;
-      this.stats.turnovers++;
-      this.pop('OUT - TURNOVER', 'bad', true);
+      this.book.turnovers++;
+      this.pop(this.flipped ? 'OUT - OUR BALL' : 'OUT - TURNOVER', 'bad', true);
       this.endPlay('OUT');
     }
   }
 
-  private endPlay(kind: ResultKind, next: Team = 'AWAY'): void {
+  private endPlay(kind: ResultKind, next: Team = this.flipped ? 'HOME' : 'AWAY'): void {
     this.state = 'RESULT';
     this.possession = next;
     this.resultTimer = TIME.RESULT_PAUSE;
@@ -1293,7 +1579,9 @@ export class Match {
     for (const p of this.players) p.cutting = false;
   }
 
-  private pop(text: string, tone: Tone, big: boolean): void {
+  /** Tones are from the attacking team's side, so on defense good and bad swap. */
+  private pop(text: string, side: Tone, big: boolean): void {
+    const tone = !this.flipped ? side : side === 'good' ? 'bad' : side === 'bad' ? 'good' : side;
     const life = HUD.POP_TIME;
     this.pops.push({ text, color: TONE_COLOR[tone], ttl: life, life, big });
   }

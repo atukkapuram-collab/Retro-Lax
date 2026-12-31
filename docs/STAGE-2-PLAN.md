@@ -77,24 +77,21 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 
 ### 3. You on defense
 
-- Bot offense that can carry, clear, pass, cut, dodge and shoot (**the biggest piece of this stage**)
-- You control the defender nearest the ball when the possession starts, and can switch
-- **Poke:** quick and low risk
-- **Body check:** more likely to jar the ball loose, but a miss leaves you out of the play
-- Bots cover the other attackers and play goalie
-
-**Done when:** you can force a turnover and turn it into a goal without play stopping, and bots can score on you if you defend badly.
+**Done.** You guard the ball, then become the goalie when Team B shoots, then run it up yourself after a stop. The rules and moves are in PRD §2.9. The pause screen can switch back to the simulated attack.
 
 ## Controls *(proposed)*
 
 | Action | Touch | Keyboard |
 | --- | --- | --- |
 | Dodge | Tap the right side | E |
-| Poke check (on defense) | Tap the right side | E |
+| Poke check (on defense) | Tap the right side | Click or E |
+| Body up (on defense) | Hold the right side | Hold click or Space |
+| Lunge (on defense) | Swipe the right side | Drag or Shift |
+| Save | Swipe toward the ball | Drag, or Space while pushing that way |
 | Body check | Swipe on the right side | Q |
 | Switch defender | Tap a teammate | Tab |
 
-Moving, passing and shooting stay the same. Dodging is confirmed; the defense controls are still proposals.
+Moving, passing and shooting stay the same. Dodging and the defense controls are confirmed.
 
 **Later:** the goal is a very minimal HUD. Buttons are there to make things clear for now.
 

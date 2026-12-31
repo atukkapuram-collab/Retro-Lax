@@ -117,9 +117,20 @@ Each dodge has a 1 s cooldown. A successful dodge shows a quick "juke" text pop 
 
 ### 2.9 Defense (CPU possessions)
 
-Version 1 uses **simulated defense**: when the CPU has the ball, a quick 3–5 s animated sequence plays and the outcome (goal, save, turnover, missed shot) is rolled from team ratings.
+Team B attacks toward the left of the screen, with 14 s on the shot clock. You control whoever is guarding the ball, and switch by yourself when they pass. With your thumb off the stick, your defender stays in front, but slowly.
 
-Optional mode (milestone 6): **Goalie mode**, where the player controls the goalie on CPU shots, moving and diving to block them.
+| Input (right side) | Move | Good for | Beaten by |
+| --- | --- | --- | --- |
+| Tap | Poke check | Knocking the ball loose, best while they plant or wind up | A miss leaves you off balance |
+| Hold | Body up | Slowing them and pushing them wide | A roll dodge, if you don't let go |
+| Swipe | Lunge | Cutting off a dodge, picking off a pass, blocking a shot | Going too early |
+
+- Team B's dodges and shots have a visible tell (a flashing ring and "!").
+- If you get beaten, a teammate slides over late and you switch to them.
+- **Saves:** when they shoot, the goal view comes up in slow motion. Swipe toward the ball; direction and timing both count. One try per shot.
+- **Winning the ball:** a scoop or pick-off turns the play around on the spot. After a save or other stop you start deep in your own end. Either way you run it up yourself, with 30 s on the shot clock.
+- Target: Team B scores on about 3 in 10 possessions against a good player, 4 or 5 against a beginner.
+- The pause screen can switch to **quick text**: a short sequence you tap through, with the outcome rolled from the balance file.
 
 ### 2.10 Penalties (simplified)
 
@@ -136,9 +147,9 @@ Rules are simplified men's field lacrosse: 10 players a side in real life, reduc
 | Setting | Default | Options |
 | --- | --- | --- |
 | Quarters | 4 | 4 |
-| Quarter length (game clock) | 2:15, so a game takes about 5 real minutes | To be decided |
+| Quarter length (game clock) | 1:15 playing defense, 2:15 with quick text; either way a game takes about 5 real minutes | To be decided |
 | Real-time speed | Game clock runs 1.5× real time during live play | Fixed |
-| Shot clock | 30 s | On / off |
+| Shot clock | 20 s (30 s when you win it on defense, 14 s for Team B) | On / off |
 | Overtime | Sudden death with no game clock: faceoff, then the next goal wins | Fixed |
 | Ties in the regular season | Not allowed (overtime always) | Fixed |
 
