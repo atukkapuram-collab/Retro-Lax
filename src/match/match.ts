@@ -21,6 +21,7 @@ import {
   passErrorRadius,
   passPull01,
   passSpeed,
+  pickReceiver,
   solvePassTrajectory,
   trajectoryPoint,
 } from './passing';
@@ -67,8 +68,7 @@ export interface Pop {
 
 export interface PassAim {
   kind: 'PASS';
-  receiverId: string;
-  /** Drag vector in canvas px. */
+  /** Drag in canvas px, turned to field directions. The throw goes the opposite way. */
   pull: Vec;
   realTime: number;
 }
@@ -272,12 +272,9 @@ export class Match {
 
   /* ───────────── Aiming API (called by controls) ───────────── */
 
-  beginPassAim(receiverId: string): boolean {
-    const c = this.carrier;
-    if (!this.canPass() || !c) return false;
-    const mate = this.teammatesOf(c).find((p) => p.id === receiverId);
-    if (!mate) return false;
-    this.aim = { kind: 'PASS', receiverId: mate.id, pull: vec(), realTime: 0 };
+  beginPassAim(): boolean {
+    if (!this.canPass()) return false;
+    this.aim = { kind: 'PASS', pull: vec(), realTime: 0 };
     return true;
   }
 
@@ -285,6 +282,7 @@ export class Match {
     if (this.aim?.kind === 'PASS') this.aim.pull = { ...pull };
   }
 
+  /** Throws, or cancels if the pull is too short to mean it. */
   releasePass(): void {
     if (this.aim?.kind !== 'PASS') return;
     const aim = this.aim;
@@ -317,19 +315,29 @@ export class Match {
 
   /* ───────────── Previews for rendering ───────────── */
 
-  passPreview(): { points: Vec3[]; target: Vec } | null {
+  /** Where the current pull would throw, and who would go for it. Null until the pull is long enough. */
+  private passPlan(aim: PassAim): { target: Vec; receiver: Player; speed: number; pull01: number } | null {
+    const c = this.carrier;
+    if (!c || len(aim.pull) < PASS.MIN_PULL_PX) return null;
+    const pull01 = passPull01(aim.pull);
+    const target = clampToField(passAimPoint(c.pos, aim.pull), 0.5);
+    const speed = passSpeed(pull01, c.ratings.accuracy);
+    const receiver = pickReceiver(this.teammatesOf(c), target, dist(c.pos, target) / speed);
+    return receiver ? { target, receiver, speed, pull01 } : null;
+  }
+
+  passPreview(): { points: Vec3[]; target: Vec; receiver: Player } | null {
     if (this.aim?.kind !== 'PASS') return null;
     const c = this.carrier;
-    const r = this.player(this.aim.receiverId);
-    if (!c || !r) return null;
-    const pull01 = passPull01(this.aim.pull);
-    const target = clampToField(passAimPoint(r.pos, this.aim.pull), 0.5);
+    const plan = this.passPlan(this.aim);
+    if (!c || !plan) return null;
+    const { target, receiver, speed } = plan;
     const start = carryPos(c);
-    const tr = solvePassTrajectory(start, PASS.RELEASE_Z, target, PASS.CATCH_Z, passSpeed(pull01, c.ratings.accuracy));
+    const tr = solvePassTrajectory(start, PASS.RELEASE_Z, target, PASS.CATCH_Z, speed);
     const points: Vec3[] = [];
     const n = 16;
     for (let i = 0; i <= n; i++) points.push(trajectoryPoint(start, PASS.RELEASE_Z, tr.vel, tr.vz, (tr.time * i) / n));
-    return { points, target };
+    return { points, target, receiver };
   }
 
   shotPreview(): ShotPreview | null {
@@ -487,8 +495,8 @@ export class Match {
     if (this.aim.kind === 'SHOT') {
       c.facing = norm(sub(GOAL_CENTER, c.pos));
     } else {
-      const r = this.player(this.aim.receiverId);
-      if (r) c.facing = norm(sub(r.pos, c.pos));
+      const plan = this.passPlan(this.aim);
+      if (plan && dist(plan.target, c.pos) > 0.01) c.facing = norm(sub(plan.target, c.pos));
     }
   }
 
@@ -646,12 +654,11 @@ export class Match {
 
   private doPass(aim: PassAim): void {
     const passer = this.carrier;
-    const recv = this.player(aim.receiverId);
-    if (!passer || !recv) return;
-    const pull01 = passPull01(aim.pull);
-    const err = this.rng.pointInCircle(passErrorRadius(passer.ratings.accuracy, pull01));
-    const target = clampToField(add(passAimPoint(recv.pos, aim.pull), err), 0.5);
-    const speed = passSpeed(pull01, passer.ratings.accuracy);
+    const plan = this.passPlan(aim);
+    if (!passer || !plan) return;
+    const { receiver: recv, speed } = plan;
+    const err = this.rng.pointInCircle(passErrorRadius(passer.ratings.accuracy, plan.pull01));
+    const target = clampToField(add(plan.target, err), 0.5);
     const start = carryPos(passer);
     const tr = solvePassTrajectory(start, PASS.RELEASE_Z, target, PASS.CATCH_Z, speed);
     const b = this.ball;

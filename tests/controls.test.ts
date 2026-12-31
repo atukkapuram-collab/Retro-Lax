@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { INPUT } from '../src/data/balance';
 import { faceToInset, INSET_PANEL } from '../src/ui/inset';
-import { joystickVector, pickTeammate, routePointerDown, shotAim, type RouteContext } from '../src/match/controls';
+import { joystickVector, routePointerDown, shotAim, type RouteContext } from '../src/match/controls';
 
 const ctx: RouteContext = {
   canvasW: 320,
-  teammates: [
-    { id: 'A2', pos: { x: 80, y: 100 } },
-    { id: 'A3', pos: { x: 60, y: 100 } },
-  ],
   canPass: true,
   canShoot: true,
   pauseRect: INPUT.PAUSE_BUTTON,
@@ -16,17 +12,10 @@ const ctx: RouteContext = {
 };
 
 describe('touch routing', () => {
-  it('touch on the teammate starts a pass, even in the joystick zone', () => {
-    expect(routePointerDown({ x: 85, y: 105 }, 'touch', 0, ctx)).toBe('PASS');
-  });
-  it('passes to whichever teammate is closer to the touch', () => {
-    expect(pickTeammate({ x: 76, y: 100 }, ctx)).toBe('A2');
-    expect(pickTeammate({ x: 64, y: 100 }, ctx)).toBe('A3');
-    expect(pickTeammate({ x: 84, y: 160 }, ctx)).toBeNull();
-  });
-  it('right side shoots only when in range', () => {
-    expect(routePointerDown({ x: 260, y: 140 }, 'touch', 0, ctx)).toBe('SHOT');
-    expect(routePointerDown({ x: 260, y: 140 }, 'touch', 0, { ...ctx, canShoot: false })).toBe('NONE');
+  it('anywhere on the right side passes, in shooting range or not', () => {
+    expect(routePointerDown({ x: 260, y: 140 }, 'touch', 0, ctx)).toBe('PASS');
+    expect(routePointerDown({ x: 260, y: 140 }, 'touch', 0, { ...ctx, canShoot: false })).toBe('PASS');
+    expect(routePointerDown({ x: 180, y: 90 }, 'touch', 0, { ...ctx, canShoot: false })).toBe('PASS');
   });
   it('left side is the joystick', () => {
     expect(routePointerDown({ x: 120, y: 160 }, 'touch', 0, ctx)).toBe('MOVE');
@@ -35,7 +24,7 @@ describe('touch routing', () => {
     expect(routePointerDown({ x: 308, y: 6 }, 'touch', 0, ctx)).toBe('PAUSE');
   });
   it('no pass when you cannot pass', () => {
-    expect(routePointerDown({ x: 80, y: 100 }, 'touch', 0, { ...ctx, canPass: false })).toBe('MOVE');
+    expect(routePointerDown({ x: 260, y: 140 }, 'touch', 0, { ...ctx, canPass: false, canShoot: false })).toBe('NONE');
   });
 });
 
@@ -45,12 +34,6 @@ describe('shooting at the goal view', () => {
   it('touching either half of it shoots, but only in range', () => {
     expect(routePointerDown(left, 'touch', 0, ctx)).toBe('SHOT');
     expect(routePointerDown(left, 'touch', 0, { ...ctx, canShoot: false })).toBe('MOVE');
-  });
-
-  it('a teammate under it only takes direct touches', () => {
-    const c = { ...ctx, teammates: [{ id: 'A2', pos: left }] };
-    expect(routePointerDown(left, 'touch', 0, c)).toBe('PASS');
-    expect(routePointerDown({ x: left.x + 12, y: left.y }, 'touch', 0, c)).toBe('SHOT');
   });
 
   it('aims under the finger and follows it across', () => {
@@ -84,11 +67,12 @@ describe('shooting at the goal view', () => {
 });
 
 describe('mouse routing', () => {
-  it('left-drag from teammate passes; clicking the goal or right-drag shoots; other clicks do nothing', () => {
+  it('left-drag passes; clicking the goal or right-drag shoots', () => {
     expect(routePointerDown({ x: 80, y: 100 }, 'mouse', 0, ctx)).toBe('PASS');
     expect(routePointerDown({ x: 200, y: 100 }, 'mouse', 2, ctx)).toBe('SHOT');
     expect(routePointerDown({ x: 200, y: 100 }, 'mouse', 0, ctx)).toBe('SHOT');
-    expect(routePointerDown({ x: 280, y: 100 }, 'mouse', 0, ctx)).toBe('NONE');
+    expect(routePointerDown({ x: 280, y: 100 }, 'mouse', 0, ctx)).toBe('PASS');
+    expect(routePointerDown({ x: 280, y: 100 }, 'mouse', 0, { ...ctx, canPass: false, canShoot: false })).toBe('NONE');
   });
 });
 

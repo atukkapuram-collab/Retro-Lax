@@ -5,6 +5,9 @@ import { Rng } from '../src/core/rng';
 import { add, dist, limit, sub } from '../src/core/vec';
 import { aroundCrease, pushOutOfCrease } from '../src/match/field';
 import { cpuSteps, Match, rollCpuOutcome } from '../src/match/match';
+import { Controls } from '../src/match/controls';
+import type { Input, PointerEvt } from '../src/core/input';
+import { pullTo } from './helpers';
 
 const DT = 1 / 60;
 
@@ -42,14 +45,15 @@ describe('3v3', () => {
     expect(new Set(m.defenders().map((d) => d.marksId)).size).toBe(3);
   });
 
-  it('can pass to either teammate but not to yourself', () => {
+  it('a pass goes to whichever teammate it is thrown at', () => {
     for (const id of ['A2', 'A3']) {
       const m = new Match(1);
-      expect(m.beginPassAim(id)).toBe(true);
+      expect(m.beginPassAim()).toBe(true);
+      m.setPassPull(pullTo(m.carrier!.pos, m.player(id)!.pos));
+      expect(m.passPreview()?.receiver.id).toBe(id);
       m.releasePass();
       expect(m.ball.pass?.receiverId).toBe(id);
     }
-    expect(new Match(1).beginPassAim('A1')).toBe(false);
   });
 
   it('teammates spread out, never bunch up for long, and only one cuts at a time', () => {
@@ -147,6 +151,45 @@ describe('possession', () => {
     expect(m.state).toBe('LIVE');
   });
 
+  it('tapping through never throws a pass, and sliding passes work right after', () => {
+    const m = matchAfter('GOAL', 0.8, 0.8);
+    run(m, 3, () => m.state === 'CPU');
+    const controls = new Controls();
+    const queue: PointerEvt[] = [];
+    const input = {
+      drain: () => queue.splice(0),
+      takePressed: () => new Set<string>(),
+      takeReleased: () => new Set<string>(),
+      keysDown: new Set<string>(),
+      hover: null,
+      touchCount: () => 1,
+    } as unknown as Input;
+    const touch = (type: PointerEvt['type'], x: number, start = 260) => {
+      const track = { id: 1, kind: 'touch' as const, button: 0, start: { x: start, y: 150 }, pos: { x, y: 150 }, startTime: 0 };
+      queue.push({ type, track });
+      controls.update(input, m, false);
+      run(m, 0.02);
+    };
+    // Spam taps that each slide a little, as thumbs do, into the first moments of having the ball.
+    for (let i = 0; i < 12; i++) {
+      touch('down', 260);
+      touch('move', 235);
+      touch('up', 235);
+      if (m.state === 'LIVE') break;
+    }
+    expect(m.state).toBe('LIVE');
+    touch('down', 260);
+    touch('move', 235);
+    touch('up', 235);
+    expect(m.ball.state).toBe('HELD');
+    run(m, CPU_ATTACK.TAP_GUARD);
+    touch('down', 260);
+    touch('move', 225);
+    expect(m.aim?.kind).toBe('PASS');
+    touch('up', 225);
+    expect(m.ball.state).not.toBe('HELD');
+  });
+
   it('every action fits on the screen and never gives away a goal', () => {
     const rng = new Rng(3);
     const last = new Set<string>();
@@ -180,7 +223,8 @@ describe('shot clock', () => {
 
   it('running out during a pass kills the ball for good', () => {
     const m = new Match(1);
-    m.beginPassAim('A2');
+    m.beginPassAim();
+    m.setPassPull(pullTo(m.carrier!.pos, m.player('A2')!.pos));
     m.releasePass();
     m.shotClock = 0.05;
     run(m, 0.2);

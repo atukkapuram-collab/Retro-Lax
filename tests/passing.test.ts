@@ -6,6 +6,7 @@ import {
   passAimPoint,
   passPull01,
   passSpeed,
+  pickReceiver,
   solvePassTrajectory,
   trajectoryApex,
   trajectoryPoint,
@@ -15,13 +16,23 @@ const FROM = { x: 30, y: 40 };
 const TO = { x: 45, y: 40 };
 
 describe('pass aim', () => {
-  it('pulling back leads the receiver the opposite way, capped', () => {
-    const r = { x: 40, y: 30 };
-    const a = passAimPoint(r, { x: 0, y: 10 }); // pull down → lead up (toward goal)
-    expect(a.y).toBeLessThan(r.y);
-    expect(a.x).toBeCloseTo(r.x);
-    const far = passAimPoint(r, { x: 0, y: 1000 });
-    expect(Math.hypot(far.x - r.x, far.y - r.y)).toBeCloseTo(PASS.MAX_LEAD_YD);
+  it('throws the opposite way of the pull, farther for longer pulls, capped', () => {
+    const from = { x: 30, y: 40 };
+    const short = passAimPoint(from, { x: 0, y: 15 }); // pull back → throw toward the goal
+    const long = passAimPoint(from, { x: 0, y: 30 });
+    expect(short.y).toBeLessThan(from.y);
+    expect(short.x).toBeCloseTo(from.x);
+    expect(from.y - long.y).toBeCloseTo(2 * (from.y - short.y));
+    const far = passAimPoint(from, { x: 0, y: 1000 });
+    expect(from.y - far.y).toBeCloseTo(PASS.MAX_THROW_YD);
+  });
+
+  it('goes to the closest teammate, counting where a runner is headed', () => {
+    const still = { id: 'still', pos: { x: 30, y: 20 }, vel: { x: 0, y: 0 } };
+    const runner = { id: 'runner', pos: { x: 40, y: 30 }, vel: { x: 0, y: -7 } };
+    expect(pickReceiver([still, runner], { x: 31, y: 21 }, 1)?.id).toBe('still');
+    expect(pickReceiver([still, runner], { x: 38, y: 22 }, 1)?.id).toBe('runner');
+    expect(pickReceiver([], { x: 0, y: 0 }, 1)).toBeNull();
   });
 
   it('longer pulls throw faster', () => {
