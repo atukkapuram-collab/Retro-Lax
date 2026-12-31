@@ -132,6 +132,9 @@ function drawPassPreview(r: Renderer, m: Match, cam: Camera): void {
     const s = cam.toScreen({ x: pt.x, y: pt.y }, Math.max(0, pt.z));
     r.rect(s.x, s.y, 1, 1, i % 2 === 0 ? '#ffffff' : 'rgba(255,255,255,0.5)');
   }
+  // Who will go for it.
+  const rs = cam.toScreen(pv.receiver.pos);
+  r.strokeCircle(rs.x, rs.y, Math.round(pv.receiver.radius * P) + 2, PALETTE.HIGHLIGHT);
   const ts = cam.toScreen(pv.target);
   r.strokeCircle(ts.x, ts.y, PASS.CATCH_RADIUS * P, 'rgba(255,255,255,0.7)', [2, 2]);
   r.rect(ts.x - 1, ts.y, 3, 1, '#ffffff');

@@ -57,8 +57,8 @@ The player controls whoever has the ball on offense. The view is top-down at a s
 | Action | Touch | Keyboard / mouse |
 | --- | --- | --- |
 | Move ball carrier | Drag anywhere on the left half of the screen (floating virtual joystick) | WASD or arrow keys |
-| Pass | Tap and hold a teammate, drag back to aim, release | Click and drag from a teammate, release |
-| Shoot | In range, touch the big goal view where you want to shoot, hold for power, drag to re-aim, release. Dragging elsewhere on the right side works too | Click the goal view, right-click drag, or Space to charge and mouse to aim |
+| Pass | Press anywhere on the right half (off the goal view), slide back like a slingshot, release | Click anywhere off the goal view, drag back, release |
+| Shoot | In range, touch the big goal view where you want to shoot, hold for power, drag to re-aim, release | Click the goal view, right-click drag, or Space to charge and mouse to aim |
 | Dodge | Swipe left or right on the right side | Q / E |
 | Roll dodge | Double-swipe | Shift + Q / E |
 | Ground ball scoop | Tap when the prompt appears | F |
@@ -72,8 +72,8 @@ The player controls whoever has the ball on offense. The view is top-down at a s
 
 ### 2.3 Passing
 
-1. Player touches a teammate. Time slows to 40% while aiming (a "bullet time" aim window lasting up to 2 s).
-2. A dotted arc shows the pass path. Pulling back farther adds power: short pulls lob, long pulls fire a fast, flat pass.
+1. Player presses the right side of the screen and slides back; the throw goes the opposite way. No teammate has to be tapped. Time slows to 40% while aiming (a "bullet time" aim window lasting up to 2 s).
+2. A dotted arc shows the pass path. The slide sets distance and power together: a longer slide throws farther and harder. The teammate who can best reach the landing spot is highlighted and runs to it. Letting go with almost no slide cancels.
 3. On release the ball flies toward the aim point, not the receiver. Leading a cutting teammate is the skill.
 4. **Catch check**: catch chance depends on distance from the ball's landing spot, pass speed and the receiver's Stick Skill rating. A miss leaves a loose ball.
 5. **Interception**: a defender in the ball's path can knock it down or pick it off, based on their Defense rating.

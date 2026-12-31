@@ -8,8 +8,8 @@ import { Controls } from './controls';
 import { Match } from './match';
 import { drawMatch } from './render';
 
-const TOUCH_HINTS = ['LEFT SIDE: DRAG TO MOVE', 'HOLD TEAMMATE, PULL BACK: PASS', 'IN RANGE: TOUCH THE GOAL TO SHOOT'];
-const MOUSE_HINTS = ['WASD / ARROWS: MOVE', 'DRAG FROM TEAMMATE: PASS', 'CLICK THE GOAL OR HOLD SPACE: SHOOT'];
+const TOUCH_HINTS = ['LEFT SIDE: DRAG TO MOVE', 'RIGHT SIDE: SLIDE BACK TO PASS', 'IN RANGE: TOUCH THE GOAL TO SHOOT'];
+const MOUSE_HINTS = ['WASD / ARROWS: MOVE', 'CLICK, DRAG BACK: PASS', 'CLICK THE GOAL OR HOLD SPACE: SHOOT'];
 
 /** Milestone 1: the on-field prototype. */
 export class MatchScene implements Scene {
@@ -29,7 +29,7 @@ export class MatchScene implements Scene {
   }
 
   update(dt: number): void {
-    const a = this.controls.update(this.input, this.match, this.camera, this.paused);
+    const a = this.controls.update(this.input, this.match, this.paused);
     if (a.toggleDebug) this.debug = !this.debug;
     if (a.togglePause) {
       this.paused = !this.paused;
@@ -57,6 +57,7 @@ export class MatchScene implements Scene {
       debug: this.debug,
       paused: this.paused,
       joystick: this.controls.move ? { origin: this.controls.move.origin, cur: this.controls.move.cur } : null,
+      passSlide: this.controls.pass,
       hints: this.hintTime > 0 ? (touch ? TOUCH_HINTS : MOUSE_HINTS) : null,
       shootPrompt: showRange ? (touch ? 'TOUCH TO SHOOT' : 'CLICK TO SHOOT') : null,
     });
