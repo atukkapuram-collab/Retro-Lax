@@ -58,7 +58,7 @@ The player controls whoever has the ball on offense. The view is top-down at a s
 | --- | --- | --- |
 | Move ball carrier | Drag anywhere on the left half of the screen (floating virtual joystick) | WASD or arrow keys |
 | Pass | Tap and hold a teammate, drag back to aim, release | Click and drag from a teammate, release |
-| Shoot | Drag back from the goal area to aim, release | Right-click drag, or Space to charge and mouse to aim |
+| Shoot | In range, touch the big goal view where you want to shoot, hold for power, drag to re-aim, release. Dragging elsewhere on the right side works too | Click the goal view, right-click drag, or Space to charge and mouse to aim |
 | Dodge | Swipe left or right on the right side | Q / E |
 | Roll dodge | Double-swipe | Shift + Q / E |
 | Ground ball scoop | Tap when the prompt appears | F |
@@ -81,8 +81,8 @@ The player controls whoever has the ball on offense. The view is top-down at a s
 ### 2.4 Shooting
 
 1. The ball carrier must be inside shooting range (roughly 15 yards from goal, marked by a subtle arc).
-2. The player drags back to aim at a spot inside the goal frame, shown as a reticle on the net.
-3. A power meter fills as they hold. Overcharging widens the accuracy spread.
+2. A large goal view sits in the center of the screen, faint when in range and solid while aiming. The player touches the spot to shoot at, and the reticle follows the finger.
+3. A quick tap is a medium-power shot. A power meter fills as they hold. Overcharging widens the accuracy spread.
 4. **Accuracy spread**: a circle around the reticle, shrunk by the shooter's Accuracy rating and widened by power, movement and nearby defenders.
 5. **Shot types**: overhand (fast, high), sidearm (lower, curves slightly) and bounce shot (aim low; it skips off the turf and is harder for the goalie to read). The type is chosen automatically by where the player aims.
 6. **Goalie save**: the goalie reacts after a delay based on their rating. Corners and bounce shots beat the goalie more often. Shots on the goalie's stick side are easier to save.

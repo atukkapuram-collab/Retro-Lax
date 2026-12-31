@@ -6,10 +6,10 @@ import {
   buildShotPath,
   classifyOutcome,
   classifyShotType,
+  dragToAim,
   shotPathPoint,
   shotPower,
   shotSpeed,
-  slingshotToAim,
   spreadRadius,
 } from '../src/match/shooting';
 import { inShootingRange } from '../src/match/field';
@@ -25,11 +25,18 @@ describe('shooting range', () => {
 });
 
 describe('aim and power', () => {
-  it('slingshot: pull down aims high, pull left aims right', () => {
-    const a = slingshotToAim(-20, 20);
+  it('drag: the reticle moves the same way as the finger and stays on the goal', () => {
+    const a = dragToAim(20, -20);
     expect(a.u).toBeGreaterThan(0);
     expect(a.h).toBeGreaterThan(SHOT.AIM_DEFAULT_H);
-    expect(slingshotToAim(0, 0)).toEqual({ u: -0, h: SHOT.AIM_DEFAULT_H });
+    expect(dragToAim(0, 0)).toEqual({ u: 0, h: SHOT.AIM_DEFAULT_H });
+    const far = dragToAim(-500, -500);
+    expect(classifyOutcome(far)).toBe('ON_FRAME');
+  });
+
+  it('a quick tap is a usable shot, and holding adds power', () => {
+    expect(shotPower(0)).toBeCloseTo(SHOT.TAP_POWER);
+    expect(shotPower(0.3)).toBeGreaterThan(shotPower(0.1));
   });
 
   it('power fills over CHARGE_TIME and caps at MAX_CHARGE', () => {
