@@ -132,8 +132,9 @@ export const PASS = {
 export const SHOT = {
   TAP_POWER: 0.4, // power of a quick tap; holding charges up from here
   CHARGE_TIME: 0.7, // real seconds to fill the power meter to 100%
-  MAX_CHARGE: 1.5, // the meter keeps filling into an overcharge zone up to 150%
-  MAX_AIM_REAL_TIME: 2.2, // auto-release after this long
+  FULL_HOLD_TIME: 0.6, // the meter waits at 100% this long, so there's time to aim before it overcharges
+  MAX_CHARGE: 1.5, // then it fills into an overcharge zone up to 150%: no faster, just wilder
+  MAX_AIM_REAL_TIME: 2.6, // auto-release after this long
   AIM_PX_PER_U: 30, // drag started away from the goal view: px sideways to move the reticle center to post
   AIM_PX_PER_H: 60, // same, px up/down to move the reticle a full goal height
   DRAG_MAX_U: 0.95, // touch and drag aim always stays inside the posts (spread can still miss)
@@ -142,13 +143,13 @@ export const SHOT = {
   AIM_DEFAULT_H: 0.5, // reticle height before any drag
   AIM_MAX_U: 1.2, // you can aim a bit outside the posts
   AIM_MAX_H: 1.2,
-  BASE_SPREAD: 0.3, // accuracy circle radius (yd on the goal face) before modifiers
+  BASE_SPREAD: 0.16, // accuracy circle radius (yd on the goal face) before modifiers
   ACC_FACTOR_AT_1: 1.5, // spread multiplier for Accuracy 1
   ACC_FACTOR_AT_10: 0.55, // spread multiplier for Accuracy 10
   POWER_K: 0.4, // spread grows by this × power (0..1)
   OVER_K: 1.5, // extra growth across the overcharge zone
-  MOVE_K: 0.5, // extra growth at full running speed
-  PRESSURE_K: 0.35, // extra growth per nearby defender
+  MOVE_K: 0.35, // extra growth at full running speed
+  PRESSURE_K: 0.25, // extra growth per nearby defender
   PRESSURE_RADIUS: 2.5, // defenders this close count as pressure
   BOUNCE_MAX_H: 0.22, // aim below this → bounce shot
   SIDEARM_MAX_H: 0.55, // aim below this → sidearm, above → overhand
@@ -261,6 +262,7 @@ export const INPUT = {
   ACTION_ZONE_START: 0.5, // touches right of this fraction of the screen pass or shoot (left = joystick)
   JOYSTICK_RADIUS_PX: 18, // pull this far for full speed
   JOYSTICK_DEAD_ZONE: 0.15, // fraction of radius ignored
+  SHOT_HOLD_TIME: 0.25, // in range, a press held still this long (real seconds) shoots instead of passing
   PAUSE_BUTTON: { x: 298, y: 0, w: 22, h: 24 }, // right end of the scoreboard
 };
 
@@ -270,7 +272,6 @@ export const HUD = {
   INSET_BOTTOM: 138, // turf line of the close-up
   INSET_PX_PER_YD: 50, // close-up zoom
   INSET_MARGIN: 10,
-  INSET_TOUCH_SLOP: 14, // touches this far outside the goal view still count as on it
   HINT_DURATION: 10, // seconds the control hints show
   POP_TIME: 1.2, // seconds a text pop lasts
 };

@@ -5,11 +5,12 @@ import type { Renderer } from '../core/renderer';
 import type { Scene } from '../core/scene';
 import { drawHud } from '../ui/hud';
 import { Controls } from './controls';
+import { inShootingRange } from './field';
 import { Match } from './match';
 import { drawMatch } from './render';
 
-const TOUCH_HINTS = ['LEFT SIDE: DRAG TO MOVE', 'RIGHT SIDE: SLIDE BACK TO PASS', 'IN RANGE: TOUCH THE GOAL TO SHOOT'];
-const MOUSE_HINTS = ['WASD / ARROWS: MOVE', 'CLICK, DRAG BACK: PASS', 'CLICK THE GOAL OR HOLD SPACE: SHOOT'];
+const TOUCH_HINTS = ['LEFT SIDE: DRAG TO MOVE', 'RIGHT SIDE: SLIDE BACK TO PASS', 'IN RANGE: HOLD STILL TO SHOOT'];
+const MOUSE_HINTS = ['WASD / ARROWS: MOVE', 'CLICK, DRAG BACK: PASS', 'IN RANGE, HOLD CLICK OR SPACE: SHOOT'];
 
 /** Milestone 1: the on-field prototype. */
 export class MatchScene implements Scene {
@@ -50,7 +51,8 @@ export class MatchScene implements Scene {
   render(fps: number): void {
     drawMatch(this.r, this.match, this.camera, this.time);
     const touch = this.input.lastKind !== 'mouse';
-    const showRange = this.match.canShoot();
+    const c = this.match.carrier;
+    const showRange = this.match.canShoot() || (this.controls.undecided && !!c && inShootingRange(c.pos));
     drawHud(this.r, this.match, {
       fps,
       time: this.time,
@@ -60,7 +62,7 @@ export class MatchScene implements Scene {
       passSlide: this.controls.pass,
       hints: this.hintTime > 0 ? (touch ? TOUCH_HINTS : MOUSE_HINTS) : null,
       touch,
-      shootPrompt: showRange ? (touch ? 'TOUCH TO SHOOT' : 'CLICK TO SHOOT') : null,
+      shootPrompt: showRange ? 'HOLD TO SHOOT' : null,
     });
   }
 }

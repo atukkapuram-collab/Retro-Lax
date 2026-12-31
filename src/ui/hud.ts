@@ -137,7 +137,7 @@ function drawCpuAttack(r: Renderer, m: Match, touch: boolean): void {
   drawText(r.ctx, touch ? 'TAP FOR NEXT >' : 'CLICK OR SPACE FOR NEXT >', W / 2, y + 43, PALETTE.HIGHLIGHT, { align: 'center' });
 }
 
-/** Faint goal over the field: shows where to touch without hiding the play. */
+/** Faint goal over the field: shows you're in range without hiding the play. */
 function drawGoalGhost(r: Renderer, prompt: string): void {
   const left = HUD.INSET_CX - INSET_FRAME_W / 2;
   const c = PALETTE.GOAL_GHOST;
@@ -249,7 +249,7 @@ function drawInset(
       r.rect(bx + 1, pnl.y + bh - full - over, 8, over, PALETTE.BAD);
     }
     r.rect(bx - 1, pnl.y + bh - full, 12, 1, '#ffffff');
-    drawText(ctx, 'POWER', bx + 5, pnl.y + bh + 3, PALETTE.TEXT, { align: 'center' });
+    drawText(ctx, `${Math.round(power * 100)}%`, bx + 5, pnl.y + bh + 3, power > 1 ? PALETTE.BAD : PALETTE.TEXT, { align: 'center' });
   }
 }
 
