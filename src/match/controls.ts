@@ -8,10 +8,10 @@
  *     held on the goal view, the shot aims at that spot
  *   - left half → floating joystick
  * On defense, the right half is: tap → poke, hold still → body up, swipe → lunge that way.
- * When a shot is coming, a swipe anywhere is the goalie's dive.
+ * When a shot is coming, holding and dragging anywhere moves the goalie's stick.
  * Mouse/keyboard: WASD/arrows move, left-drag passes, left-click or E dodges, left-hold or right-drag shoots,
  * or hold Space to charge (on defense: E or click pokes, hold Space or click bodies up, drag or Shift lunges;
- * on a shot, Space or Shift dives the way you're pushing) and aim with the mouse over the goal close-up.
+ * on a shot, the movement keys move the goalie's stick) and aim with the mouse over the goal close-up.
  */
 import { CPU_ATTACK, DISPLAY, INPUT, PASS } from '../data/balance';
 import { screenDirToWorld } from '../core/camera';
@@ -84,9 +84,9 @@ export interface ControlActions {
 interface StopGesture {
   id: number;
   start: Vec;
+  /** Where the finger was last. */
+  cur: Vec;
   time: number;
-  /** Began before the current shot was taken, so its slide so far doesn't count toward the save. */
-  saving: boolean;
 }
 
 export class Controls {
@@ -96,6 +96,8 @@ export class Controls {
   private shot: ShotGesture | null = null;
   private stop: StopGesture | null = null;
   private wasDefending = false;
+  private wasSaving = false;
+  private keyStick = false;
   private spaceAiming = false;
   /** True once the player has done anything (hides hints sooner). */
   interacted = false;
@@ -113,17 +115,20 @@ export class Controls {
     this.spaceAiming = false;
   }
 
-  /** A finger moving on defense: far enough is a swipe, which lunges or dives and ends the press. */
+  /** A finger moving on defense. On a shot it drags the goalie's stick; otherwise far enough is a lunge, which ends the press. */
   private slideStop(m: Match, g: StopGesture, cur: Vec): void {
-    if (m.saving && !g.saving) {
-      g.saving = true;
-      g.start = { ...cur };
+    const step = sub(cur, g.cur);
+    g.cur = { ...cur };
+    const at = m.stickTarget;
+    if (at) {
+      // Step by step, so turning back at a post re-aims at once. The view faces the shooter, so sideways flips.
+      if (len(step) > 0) m.moveStick({ u: at.u - step.x / INPUT.SAVE_PX_PER_U, h: at.h - step.y / INPUT.SAVE_PX_PER_H });
+      return;
     }
     const d = sub(cur, g.start);
-    if (len(d) < (m.saving ? INPUT.SWIPE_SAVE_PX : INPUT.SWIPE_PX)) return;
+    if (len(d) < INPUT.SWIPE_PX) return;
     m.setBody(false);
-    if (m.saving) m.dive({ x: d.x, y: -d.y });
-    else m.lunge(this.toField(m, d));
+    m.lunge(this.toField(m, d));
     this.stop = null;
   }
 
@@ -162,6 +167,10 @@ export class Controls {
       this.spaceAiming = false;
     }
 
+    // The same once a shot has come off the post: that press was the save.
+    if (this.wasSaving && !m.saving) this.stop = null;
+    this.wasSaving = m.saving;
+
     for (const ev of input.drain()) {
       const t = ev.track;
       if (ev.type === 'down') {
@@ -190,7 +199,7 @@ export class Controls {
         if (m.tapsThrough) m.tapThrough();
         else if (m.playTime < CPU_ATTACK.TAP_GUARD && kind !== 'MOVE') continue;
         if (m.canDefend() && !this.stop && (kind !== 'MOVE' || m.saving)) {
-          if (t.button === 0) this.stop = { id: t.id, start: { ...t.start }, time: m.realTime, saving: m.saving };
+          if (t.button === 0) this.stop = { id: t.id, start: { ...t.start }, cur: { ...t.start }, time: m.realTime };
         } else if (kind === 'PASS' && !this.pass && !this.shot && !this.spaceAiming) {
           // Measured from the press itself: a fast flick may already have moved on by now.
           if (m.beginPassAim()) this.slidePass(m, { id: t.id, start: { ...t.start }, cur: { ...t.start }, slid: false, onGoal: ctx.canShoot && inRect(t.start, INSET_PANEL) }, t.pos);
@@ -200,6 +209,10 @@ export class Controls {
           this.move = { id: t.id, origin: { ...t.pos }, cur: { ...t.pos } };
         }
       } else if (ev.type === 'move') {
+        // A thumb still down from a lunge, or from before the possession got going, takes over the goalie's stick.
+        if (m.saving && !this.stop && t.button === 0 && t.id !== this.move?.id) {
+          this.stop = { id: t.id, start: { ...t.pos }, cur: { ...t.pos }, time: m.realTime };
+        }
         if (this.stop && t.id === this.stop.id) this.slideStop(m, this.stop, t.pos);
         else if (this.pass && t.id === this.pass.id) this.slidePass(m, this.pass, t.pos);
         else if (this.shot && t.id === this.shot.id) this.aimShot(m, this.shot, t.pos);
@@ -264,8 +277,12 @@ export class Controls {
       } else if (m.canDefend()) {
         const shift = pressed.has('ShiftLeft') || pressed.has('ShiftRight');
         if (m.saving) {
-          if (shift || pressed.has('Space')) m.dive({ x: stick.x, y: -stick.y });
+          const at = m.ball.shot?.goalieFace;
+          if (at && (kx || ky)) m.moveStick({ u: at.u - kx * 0.3, h: at.h - ky * 0.15 });
+          else if (at && this.keyStick) m.moveStick(at); // let go: stop there
+          this.keyStick = !!(kx || ky);
         } else {
+          this.keyStick = false;
           if (pressed.has('KeyE')) m.poke();
           if (shift) m.lunge(m.moveIntent);
           if (pressed.has('Space')) m.setBody(true);

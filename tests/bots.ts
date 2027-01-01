@@ -54,14 +54,14 @@ export interface Stopper {
   /** Body checks for no reason this often per second while close, and the share of answers that are body checks. */
   hits?: number;
   hitShare?: number;
-  /** Real seconds to swipe at a shot, and how far off the angle is (radians). Null = no save attempt. */
+  /** Real seconds to start moving the stick, and how far off the first read is (yards). They correct it a beat later. Null = no save attempt. */
   save: number | null;
   saveError: number;
 }
 export const STOP_IDLE: Stopper = { lag: null, reads: 0, reaction: 1, spam: 0, leans: false, save: null, saveError: 0 };
-export const STOP_NEW: Stopper = { lag: 0.4, reads: 0.25, reaction: 0.3, spam: 0.5, leans: false, save: 0.65, saveError: 0.6 };
-export const STOP_REGULAR: Stopper = { lag: 0.25, reads: 0.6, reaction: 0.24, spam: 0.1, leans: false, save: 0.5, saveError: 0.35 };
-export const STOP_SHARP: Stopper = { lag: 0.18, reads: 0.85, reaction: 0.2, spam: 0, leans: false, save: 0.42, saveError: 0.2 };
+export const STOP_NEW: Stopper = { lag: 0.4, reads: 0.25, reaction: 0.3, spam: 0.5, leans: false, save: 0.65, saveError: 0.55 };
+export const STOP_REGULAR: Stopper = { lag: 0.25, reads: 0.6, reaction: 0.24, spam: 0.1, leans: false, save: 0.55, saveError: 0.45 };
+export const STOP_SHARP: Stopper = { lag: 0.18, reads: 0.85, reaction: 0.2, spam: 0, leans: false, save: 0.45, saveError: 0.3 };
 export const STOP_SPAMMER: Stopper = { ...STOP_NEW, spam: 30, reads: 0 };
 export const STOP_HITTER: Stopper = { ...STOP_NEW, reads: 0, spam: 0, hits: 30 };
 export const STOP_TIMED_HITTER: Stopper = { ...STOP_REGULAR, hitShare: 1 };
@@ -72,16 +72,20 @@ export function createStopper(k: Stopper, rng: Rng): (m: Match) => void {
   let seen: unknown = null;
   let answer = -1;
   let shotSeen = 0;
-  let swipe = 0;
+  let react = 0;
+  let miss: Vec = { x: 0, y: 0 };
   return (m) => {
     m.moveIntent = { x: 0, y: 0 };
     const shot = m.ball.shot;
     if (m.saving && shot) {
-      if (shotSeen === 0) swipe = (k.save ?? 9) + rng.range(-0.08, 0.08);
+      if (shotSeen === 0) {
+        react = (k.save ?? 9) + rng.range(-0.08, 0.08);
+        miss = rng.pointInCircle(k.saveError);
+      }
       shotSeen += 1 / 60;
-      if (shotSeen < swipe) return;
-      const a = Math.atan2((shot.final.h - shot.goalieFace.h) * 2, shot.final.u - shot.goalieFace.u) + rng.range(-k.saveError, k.saveError);
-      m.dive({ x: Math.cos(a), y: Math.sin(a) });
+      if (shotSeen < react) return;
+      const off = shotSeen < react + 0.25 ? 1 : 0.7; // a second look fixes some of the mistake
+      m.moveStick({ u: shot.final.u + miss.x * off, h: shot.final.h + (miss.y * off) / 2 });
       return;
     }
     shotSeen = 0;
