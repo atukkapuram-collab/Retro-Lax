@@ -25,9 +25,6 @@ export function drawMatch(r: Renderer, m: Match, cam: Camera, t: number): void {
   // The field looks the same from both ends, so it's always drawn as if you were attacking.
   cam.flipped = false;
   drawField(r, m, cam);
-  // The goalie at the quiet end.
-  const spare = cam.toScreen(m.flipped ? { x: GOAL_CENTER.x, y: GOAL_LINE_Y + 1.4 } : { x: GOAL_CENTER.x, y: FAR_GOAL_LINE_Y - 1.4 });
-  r.fillCircle(spare.x, spare.y, 4, PALETTE.GOALIE);
   cam.flipped = m.flipped;
   // Shadows first so every body sits on top of them.
   for (const p of m.players) drawShadow(r, cam, p);
@@ -116,7 +113,7 @@ function drawShadow(r: Renderer, cam: Camera, p: Player): void {
 function drawPlayer(r: Renderer, m: Match, cam: Camera, p: Player, t: number): void {
   const s = cam.toScreen(p.pos);
   const rad = Math.max(2, Math.round(p.radius * P));
-  const color = p.role === 'GOALIE' ? PALETTE.GOALIE : p.team === 'HOME' ? PALETTE.HOME : PALETTE.AWAY;
+  const color = p.role === 'GOALIE' || p.role === 'KEEPER' ? PALETTE.GOALIE : p.team === 'HOME' ? PALETTE.HOME : PALETTE.AWAY;
 
   // Stumbling: the body rocks and stars circle it.
   if (p.stun > 0) {
@@ -183,6 +180,7 @@ function drawPlayer(r: Renderer, m: Match, cam: Camera, p: Player, t: number): v
 
   r.fillCircle(s.x, s.y, rad, color);
   if (p.id === m.controlledId) r.strokeCircle(s.x, s.y, rad + 1, '#ffffff');
+  if (m.throwingOut && p.role === 'ATT') r.strokeCircle(s.x, s.y, rad + 3, Math.floor(t * 5) % 2 === 0 ? PALETTE.HIGHLIGHT : '#ffffff');
   if (p.cutting && Math.floor(t * 8) % 2 === 0) r.strokeCircle(s.x, s.y, rad + 2, PALETTE.HIGHLIGHT);
 
   r.rect(head.x - 1, head.y - 1, p.poke ? 3 : 2, p.poke ? 3 : 2, stick);

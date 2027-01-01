@@ -48,7 +48,7 @@ export class MatchScene implements Scene {
   }
 
   update(dt: number): void {
-    const a = this.controls.update(this.input, this.match, this.paused);
+    const a = this.controls.update(this.input, this.match, this.paused, (p) => this.camera.toWorld(p));
     if (a.toggleDebug) this.debug = !this.debug;
     if (a.togglePause) {
       this.paused = !this.paused;

@@ -16,7 +16,7 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 - **After a goal:** faceoff. So does every quarter.
 - **Turnovers:** play stays live. The team that wins the ball must carry or pass it past the clear line before it can shoot.
 - **Clear line:** the existing restraining line, 20 yards out from the goal line. *(proposed)*
-- **After a save:** the goalie passes to a teammate, who then clears it. *(proposed)*
+- **After a save:** the goalie passes to a teammate, who then clears it.
 - **Shot clock:** 20 seconds. If it runs out, the other team gets the ball.
 
 ## Build steps
@@ -88,6 +88,7 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 | Body up (on defense) | Hold the right side | Hold click or Space |
 | Lunge (on defense) | Swipe the right side | Drag or Shift |
 | Body check (on defense) | Swipe at the ball carrier | Drag at them, or Shift while pushing at them |
+| Goalie's throw after a save | Tap a teammate | Click a teammate, or Space for the most open one |
 | Save | Hold and drag to move the goalie's stick | Hold click and drag, or the movement keys |
 
 Moving, passing and shooting stay the same. Dodging and the defense controls are confirmed.

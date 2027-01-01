@@ -38,7 +38,7 @@ function drawFaceoff(r: Renderer, m: Match, f: Faceoff, touch: boolean): void {
     band(r, y, h, won ? PALETTE.HOME : PALETTE.AWAY, PALETTE.HIGHLIGHT);
     const text = won ? 'YOU WON IT!' : f.result === 'EARLY' ? 'TOO EARLY!' : 'TOO SLOW!';
     drawText(ctx, text, CX, y + 8, PALETTE.TEXT, { scale: 4, align: 'center' });
-    drawText(ctx, `${won ? TEAM_NAMES.HOME : TEAM_NAMES.AWAY} BALL`, CX, y + 34, PALETTE.TEXT, { align: 'center' });
+    drawText(ctx, 'LOOSE BALL!', CX, y + 34, PALETTE.TEXT, { align: 'center' });
     return;
   }
   band(r, y, h, PALETTE.BOARD, PALETTE.HIGHLIGHT);

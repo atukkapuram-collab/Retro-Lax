@@ -32,7 +32,7 @@ function shotAtYou(seed = 1): Match {
     const m = stand(s);
     for (const d of m.defenders()) d.pos = { x: 5, y: 60 };
     m.carrier!.pos = { x: 30, y: 27 };
-    run(m, 3, () => m.saving);
+    run(m, 3, () => m.ball.shot?.hold === 0);
     if (m.saving && m.ball.shot!.outcome === 'ON_FRAME') return m;
   }
 }
@@ -61,9 +61,14 @@ describe('playing defense', () => {
     for (const live of [true, false]) {
       const m = new Match(3);
       m.playDefense = live;
-      m.newGame();
-      run(m, 6, () => m.state !== 'FACEOFF'); // never tapped: lost it
+      const d = m.defenders()[0];
+      m.carrier!.pos = { x: 50, y: 60 };
+      m.ball.state = 'LOOSE';
+      m.ball.pos = { ...d.pos };
+      m.ball.z = 0;
+      m.step(DT, DT);
       expect(m.canDefend()).toBe(live);
+      if (!live) run(m, 3, () => m.state === 'CPU');
       expect(m.state).toBe(live ? 'LIVE' : 'CPU');
     }
   });
@@ -209,21 +214,23 @@ describe('winning the ball', () => {
     expect(m.shotClock).toBeGreaterThan(CLOCK.SHOT_CLOCK);
   });
 
-  it('after a stop you bring it up from your own end', () => {
+  it('after a stop your nearest player picks it up where it was left', () => {
     const m = stand();
+    const left = mirror(m.carrier!.pos);
     m.shotClock = 0.01;
     m.step(DT, DT);
     expect(m.lastResult).toBe('SHOT CLOCK');
     expect(m.possession).toBe('HOME');
-    run(m, 3, () => m.state === 'LIVE');
+    run(m, 5, () => m.state === 'LIVE');
     expect(m.flipped).toBe(false);
-    expect(m.carrier!.pos.y).toBeGreaterThan(75);
+    expect(dist(m.carrier!.pos, left)).toBeLessThan(4);
   });
 });
 
 describe('saves', () => {
   it('shots take the same real time to arrive', () => {
     const m = shotAtYou();
+    expect(m.ball.shot!.elapsed).toBe(0); // you get all of it: the wind-up doesn't eat into it
     let t = 0;
     while (m.saving && t < 3) {
       m.step(DT * m.timeScale(), DT);
@@ -255,7 +262,7 @@ describe('saves', () => {
   });
 
   it('the stick can change direction mid-shot, but too late is too late', () => {
-    for (const [at, saved] of [[0.4, true], [1.0, false]] as const) {
+    for (const [at, saved] of [[0.4, true], [0.85, false]] as const) {
       let saves = 0;
       for (let s = 1; s <= 30; s++) {
         const m = shotAtYou(s * 50);

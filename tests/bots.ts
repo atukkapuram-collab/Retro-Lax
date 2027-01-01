@@ -78,6 +78,7 @@ export function createStopper(k: Stopper, rng: Rng): (m: Match) => void {
     m.moveIntent = { x: 0, y: 0 };
     const shot = m.ball.shot;
     if (m.saving && shot) {
+      if (shot.hold > 0) return; // still watching the wind-up
       if (shotSeen === 0) {
         react = (k.save ?? 9) + rng.range(-0.08, 0.08);
         miss = rng.pointInCircle(k.saveError);
@@ -91,7 +92,7 @@ export function createStopper(k: Stopper, rng: Rng): (m: Match) => void {
     shotSeen = 0;
     const c = m.carrier;
     const me = m.controlled;
-    if (!c || !me) return;
+    if (c?.role !== 'ATT' || !me) return;
     past.push({ id: c.id, p: { ...c.pos } });
     if (k.lag !== null) {
       const at = past[Math.max(0, past.length - 1 - Math.round(k.lag * 60))];
@@ -136,7 +137,7 @@ export function createBot(k: Skill, rng: Rng): (m: Match) => void {
   let side = rng.chance(0.5) ? 1 : -1;
   return (m) => {
     const c = m.carrier;
-    if (c?.team === 'HOME') {
+    if (c?.team === 'HOME' && c.role === 'ATT') {
       const toGoal = norm(sub({ x: 30, y: 15 }, c.pos));
       if (rng.chance(0.7 / 60)) side = -side;
       const across: Vec = { x: -toGoal.y * side * k.weave, y: toGoal.x * side * k.weave };
