@@ -10,6 +10,7 @@ export const PALETTE = {
   NET_FAINT: 'rgba(225,232,240,0.25)',
   COMET: '255,150,40',
   DIM: 'rgba(5,10,25,0.5)',
+  PAD: 'rgba(255,255,255,0.6)',
   SKY: '#68a8d6',
   CROWD: ['#be4641', '#4664be', '#e1e1d7', '#3c4155'],
   NET: 'rgba(225,232,240,0.55)',

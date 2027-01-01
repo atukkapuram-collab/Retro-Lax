@@ -137,14 +137,16 @@ export const STOP = {
   SWITCH_LEAD: 1.5, // on a loose ball, you switch to a teammate only if they're this much closer
   // Goalie. Real seconds, since the shot plays in slow motion.
   WATCH_TIME: 0.55, // you see the shooter from the goal this long before the ball leaves their stick
-  SAVE_TIME: 1.0, // then how long the shot takes to arrive
-  STICK_SPEED: 1.5, // yd/s the net can move across the goal
+  SAVE_TIME: 1.3, // then how long the shot takes to arrive
+  STICK_SPEED: 6, // yd/s the net can move across the goal: fast enough to feel stuck to your thumb
   STICK_START_H: 0.45, // it starts in the middle, this high
+  RING_START: 1.2, // yd: the ring that closes in on where the ball will land, and how big it starts
+  RING_END: 0.16,
   // The net's size, drawn exactly this big in the goalie view. A ball inside it is nearly always saved.
   NET_HALF_W: 0.21,
   NET_HALF_H: 0.31,
   SAVE_IN_NET: 0.95,
-  SAVE_RIM: 1.7, // off the rim: the chance falls to 0 at this many times the net's size
+  SAVE_RIM: 1.3, // off the rim: the chance falls to 0 at this many times the net's size
 };
 
 /* ───────────────────────────── Team B's ball carrier ───────────────────────────── */
@@ -457,6 +459,7 @@ export const INPUT = {
   SHOT_HOLD_TIME: 0.25, // in range, a press held still this long (real seconds) shoots instead of passing
   TAP_TIME: 0.25, // a press let go sooner than this, without sliding, dodges
   SWIPE_PX: 14, // on defense, a slide this long is a swipe
+  // The little goal drawn around your thumb is exactly this drag area.
   SAVE_PX_PER_U: 30, // drag this far sideways to move the goalie's stick from the middle to a post
   SAVE_PX_PER_H: 50, // and this far to move it the full height of the goal
   BODY_HOLD_TIME: 0.18, // on defense, a press held still this long bodies up

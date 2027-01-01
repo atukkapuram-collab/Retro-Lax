@@ -128,7 +128,7 @@ Team B attacks toward the left of the screen, with 14 s on the shot clock. You c
 
 - Team B's dodges and shots have a visible tell (a flashing ring and "!").
 - If you get beaten, a teammate slides over late and you switch to them.
-- **Saves:** when they shoot, the view switches to your goalie's eyes and everything but the shooter and ball dims for about half a second. Then the ball comes, in slow motion, with a bright tail. Hold and drag anywhere to move the goalie's stick, and correct it until the ball arrives. A ball that lands inside the stick's net is nearly always saved; the stick can only move so fast, so a late read still gets beaten.
+- **Saves:** when they shoot, the view switches to your goalie's eyes and everything but the shooter and ball dims for about half a second. Then the ball comes, in slow motion, with a bright tail, while a ring closes in on where it will land. Slide whichever thumb is down, anywhere: a little goal appears around it, and where your thumb is in that goal is where the net is in the real one. A ball that lands inside the net is nearly always saved.
 - **Winning the ball:** a scoop or pick-off turns the play around on the spot. After a save your goalie has it and your teammates break upfield: slide back to throw it like any other pass, but with more range. After 4 s without a throw, the goalie picks somebody. A ball that went out or was left by the shot clock is picked up there by your nearest player. Either way you get 30 s on the shot clock.
 - **Team B's turn starts the same way:** they bring it up from wherever they won it, with 20 s, and you can check them all the way. Only goals and the ends of quarters reset everyone.
 - In the open field everyone sprints, so a run upfield takes about 4 to 7 seconds.

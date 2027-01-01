@@ -99,6 +99,8 @@ export interface ShotFlight {
   stick: FacePoint | null;
   /** On a Team B shot: real seconds until it leaves their stick, while you watch from the goal. */
   hold: number;
+  /** Which way the landing ring starts off center (length 0..1), so it can't be read all at once. */
+  blur: Vec;
 }
 
 export interface Ball {

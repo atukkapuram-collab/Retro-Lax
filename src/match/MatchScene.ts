@@ -92,6 +92,7 @@ export class MatchScene implements Scene {
       paused: this.paused,
       joystick: this.controls.move ? { origin: this.controls.move.origin, cur: this.controls.move.cur } : null,
       passSlide: this.controls.pass,
+      saveThumb: touch ? this.controls.saveThumb : null,
       hints: this.match.flipped
         ? this.defenseHintTime > 0 ? (touch ? TOUCH_DEFENSE_HINTS : MOUSE_DEFENSE_HINTS) : null
         : this.hintTime > 0 ? (touch ? TOUCH_HINTS : MOUSE_HINTS) : null,

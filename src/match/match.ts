@@ -1595,6 +1595,7 @@ export class Match {
       reactAt: goalieReactionDelay(g.ratings.goaltending),
       stick: null,
       hold: this.flipped ? STOP.WATCH_TIME : 0,
+      blur: this.flipped ? this.rng.pointInCircle(1) : vec(),
     };
     this.setBody(false);
   }
