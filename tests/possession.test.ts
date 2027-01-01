@@ -116,7 +116,7 @@ describe('possession', () => {
       if (m.lastResult !== 'WIDE') continue;
       next.add(m.possession);
       const team = m.possession;
-      run(m, 2, () => m.state !== 'RESULT');
+      run(m, 5, () => m.state !== 'RESULT');
       expect(m.state).toBe(team === 'HOME' ? 'LIVE' : 'CPU');
     }
     expect(next.size).toBeGreaterThan(0);

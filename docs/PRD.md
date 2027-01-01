@@ -112,8 +112,8 @@ Each dodge has a 1 s cooldown. A successful dodge shows a quick "juke" text pop 
 
 - Happen at the start of each quarter and after every goal.
 - **Timing minigame**: "SET..." shows, then "GO!" after a random delay (0.5–2 s), with a whistle once there is sound. The player taps anywhere as soon as they see it. Their reaction time is compared to the CPU's, modified by both faceoff specialists' Faceoff ratings.
-- Win = your possession starts out top. Loss = the CPU gets the ball (see 3.4).
-- Tapping early is a violation and the opponent gets the ball.
+- The winner knocks the ball back toward their own side, and it's loose: both teams' wings race in and play goes on from wherever it's scooped. Winning usually gets you the ball, and losing it isn't always the end.
+- Tapping early counts as losing it.
 
 ### 2.9 Defense (CPU possessions)
 
@@ -128,8 +128,10 @@ Team B attacks toward the left of the screen, with 14 s on the shot clock. You c
 
 - Team B's dodges and shots have a visible tell (a flashing ring and "!").
 - If you get beaten, a teammate slides over late and you switch to them.
-- **Saves:** when the ball leaves their stick, the view switches to your goalie's eyes, in slow motion. Hold and drag anywhere to move the goalie's stick, and correct it until the ball arrives. A ball that lands inside the stick's net is nearly always saved; the stick can only move so fast, so a late read still gets beaten.
-- **Winning the ball:** a scoop or pick-off turns the play around on the spot. After a save or other stop you start deep in your own end. Either way you run it up yourself, with 30 s on the shot clock.
+- **Saves:** when they shoot, the view switches to your goalie's eyes and everything but the shooter and ball dims for about half a second. Then the ball comes, in slow motion, with a bright tail. Hold and drag anywhere to move the goalie's stick, and correct it until the ball arrives. A ball that lands inside the stick's net is nearly always saved; the stick can only move so fast, so a late read still gets beaten.
+- **Winning the ball:** a scoop or pick-off turns the play around on the spot. After a save your goalie has it and your teammates break upfield: tap one to throw to them, or after 3 s the goalie picks. A ball that went out or was left by the shot clock is picked up there by your nearest player. Either way you get 30 s on the shot clock.
+- **Team B's turn starts the same way:** they bring it up from wherever they won it, with 20 s, and you can check them all the way. Only goals and the ends of quarters reset everyone.
+- In the open field everyone sprints, so a run upfield takes about 4 to 7 seconds.
 - Target: Team B scores on about 3 in 10 possessions against a good player, 4 or 5 against a beginner.
 - The pause screen can switch to **quick text**: a short sequence you tap through, with the outcome rolled from the balance file.
 
@@ -148,7 +150,7 @@ Rules are simplified men's field lacrosse: 10 players a side in real life, reduc
 | Setting | Default | Options |
 | --- | --- | --- |
 | Quarters | 4 | 4 |
-| Quarter length (game clock) | 1:15 playing defense, 2:15 with quick text; either way a game takes about 5 real minutes | To be decided |
+| Quarter length (game clock) | 1:25 playing defense, 2:15 with quick text; either way a game takes about 5 real minutes | To be decided |
 | Real-time speed | Game clock runs 1.5× real time during live play | Fixed |
 | Shot clock | 20 s (30 s when you win it on defense, 14 s for Team B) | On / off |
 | Overtime | Sudden death with no game clock: faceoff, then the next goal wins | Fixed |

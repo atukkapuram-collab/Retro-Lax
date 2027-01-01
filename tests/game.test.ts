@@ -35,33 +35,47 @@ function score(m: Match): void {
   expect(m.score.HOME).toBe(before + 1);
 }
 
+/** A faceoff tapped too early that Team B then scooped up. */
+function lost(from = 1): Match {
+  for (let seed = from; ; seed++) {
+    const scout = game(seed);
+    until(scout, 'SET');
+    scout.tapThrough();
+    run(scout, 6, () => scout.state === 'CPU' || !!scout.carrier);
+    if (scout.state !== 'CPU') continue;
+    const m = game(seed);
+    until(m, 'SET');
+    m.tapThrough();
+    return m;
+  }
+}
+
 describe('faceoffs', () => {
   it('start the game, and a fast tap wins the ball', () => {
-    const m = game();
+    const m = game(2);
     expect(m.state).toBe('FACEOFF');
     until(m, 'GO');
     run(m, 0.1);
     m.tapThrough();
     expect(m.faceoff!.result).toBe('WON');
-    run(m, 2, () => m.state === 'LIVE');
+    run(m, 6, () => !!m.carrier);
     expect(m.carrier?.team).toBe('HOME');
+    expect(m.carrier!.pos.y).toBeGreaterThan(40); // right where it was scooped
     expect(m.stats.faceoffsWon).toBe(1);
   });
 
-  it('too early or no tap gives Team B the ball', () => {
-    const early = game();
-    until(early, 'SET');
-    early.tapThrough();
+  it('too early or no tap sends the ball toward Team B, who pick it up', () => {
+    const early = lost();
     expect(early.faceoff!.result).toBe('EARLY');
-    run(early, 2, () => early.state === 'CPU');
+    run(early, 6, () => early.state === 'CPU');
     expect(early.state).toBe('CPU');
 
     const slow = game();
     until(slow, 'DONE');
     expect(slow.faceoff!.result).toBe('LOST');
     slow.tapThrough(); // just missed it: too late to matter
-    run(slow, 2, () => slow.state === 'CPU');
-    expect(slow.possession).toBe('AWAY');
+    run(slow, 1, () => slow.ball.state === 'LOOSE');
+    expect(slow.ball.vel.y).toBeLessThan(0);
   });
 
   it('taps left over from before never count', () => {
@@ -90,8 +104,8 @@ describe('faceoffs', () => {
     expect(m.state).toBe('FACEOFF');
 
     for (let seed = 1; ; seed++) {
-      const b = game(seed);
-      run(b, 5, () => b.state === 'CPU');
+      const b = lost(seed);
+      run(b, 6, () => b.state === 'CPU');
       if (b.cpu!.outcome !== 'GOAL') continue;
       run(b, 10, () => b.state !== 'CPU' && b.state !== 'CPU_RESULT');
       expect(b.score.AWAY).toBe(1);
@@ -135,8 +149,8 @@ describe('the end of a quarter', () => {
   });
 
   it('lets a Team B attack finish first', () => {
-    const m = game();
-    run(m, 5, () => m.state === 'CPU');
+    const m = lost();
+    run(m, 6, () => m.state === 'CPU');
     m.clock = 1;
     m.tapThrough();
     expect(m.clock).toBe(0);

@@ -150,7 +150,8 @@ export class Controls {
     m.setShotAim(a.u, a.h);
   }
 
-  update(input: Input, m: Match, paused: boolean): ControlActions {
+  /** `toWorld` = screen → field, for tapping players. */
+  update(input: Input, m: Match, paused: boolean, toWorld?: (p: Vec) => Vec): ControlActions {
     const actions: ControlActions = { togglePause: false, toggleDebug: false, reset: false, toggleDefense: false };
 
     // The ball changed hands: a press from before doesn't carry over.
@@ -198,6 +199,12 @@ export class Controls {
         // the joystick, ready to run.
         if (m.tapsThrough) m.tapThrough();
         else if (m.playTime < CPU_ATTACK.TAP_GUARD && kind !== 'MOVE') continue;
+        // Your goalie has it: tap a teammate anywhere on screen to throw to them.
+        const mate = m.throwingOut && toWorld && m.playTime >= CPU_ATTACK.TAP_GUARD ? m.teammateAt(toWorld(t.start)) : null;
+        if (mate) {
+          m.throwOut(mate);
+          continue;
+        }
         if (m.canDefend() && !this.stop && (kind !== 'MOVE' || m.saving)) {
           if (t.button === 0) this.stop = { id: t.id, start: { ...t.start }, cur: { ...t.start }, time: m.realTime };
         } else if (kind === 'PASS' && !this.pass && !this.shot && !this.spaceAiming) {
@@ -288,6 +295,8 @@ export class Controls {
           if (pressed.has('Space')) m.setBody(true);
           if (released.has('Space')) m.setBody(false);
         }
+      } else if (m.throwingOut && (pressed.has('Space') || pressed.has('KeyE'))) {
+        m.throwOut();
       } else if (pressed.has('Space') && !this.spaceAiming && !this.pass && !this.shot && m.beginShotAim()) {
         this.spaceAiming = true;
         this.interacted = true;

@@ -13,7 +13,8 @@ export interface Ratings {
 }
 
 export type Team = 'HOME' | 'AWAY';
-export type Role = 'ATT' | 'DEF' | 'GOALIE';
+/** GOALIE guards the goal being attacked. KEEPER is the attacking team's own goalie, at the far end. */
+export type Role = 'ATT' | 'DEF' | 'GOALIE' | 'KEEPER';
 
 export interface Player {
   id: string;
@@ -96,6 +97,8 @@ export interface ShotFlight {
   reactAt: number;
   /** On a Team B shot: where your thumb is sending the goalie's stick. Null until you move. */
   stick: FacePoint | null;
+  /** On a Team B shot: real seconds until it leaves their stick, while you watch from the goal. */
+  hold: number;
 }
 
 export interface Ball {
@@ -124,7 +127,8 @@ export interface PrototypePlayer {
 
 export function createPlayers(defs: readonly PrototypePlayer[], jitter: () => number): Player[] {
   return defs.map((d) => {
-    const fixed = d.hasBall || d.role === 'GOALIE';
+    const goalie = d.role === 'GOALIE' || d.role === 'KEEPER';
+    const fixed = d.hasBall || goalie;
     return {
       id: d.id,
       name: d.name,
@@ -135,8 +139,8 @@ export function createPlayers(defs: readonly PrototypePlayer[], jitter: () => nu
       vel: vec(),
       desiredVel: vec(),
       facing: d.team === 'HOME' ? { x: 0, y: -1 } : { x: 0, y: 1 },
-      radius: d.role === 'GOALIE' ? MOVEMENT.GOALIE_RADIUS : MOVEMENT.PLAYER_RADIUS,
-      mass: d.role === 'GOALIE' ? MOVEMENT.GOALIE_MASS : d.role === 'DEF' ? DEFENDER.BODY_MASS : 1,
+      radius: goalie ? MOVEMENT.GOALIE_RADIUS : MOVEMENT.PLAYER_RADIUS,
+      mass: goalie ? MOVEMENT.GOALIE_MASS : d.role === 'DEF' ? DEFENDER.BODY_MASS : 1,
       marksId: d.marks ?? null,
       poke: null,
       pokeCooldown: 0,

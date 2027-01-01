@@ -61,6 +61,8 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
   if (m.cpu) drawCpuAttack(r, m, o.touch);
   drawGameScreen(r, m, o.touch);
 
+  if (m.throwingOut) drawText(ctx, o.touch ? 'TAP A TEAMMATE' : 'CLICK A TEAMMATE', 8, SCOREBOARD_H + 7, PALETTE.HIGHLIGHT, { scale: 2 });
+
   // Joystick.
   if (o.joystick && !against) {
     r.strokeCircle(o.joystick.origin.x, o.joystick.origin.y, INPUT.JOYSTICK_RADIUS_PX, PALETTE.JOYSTICK);
@@ -82,7 +84,7 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
 
   // Hints.
   // Top left under the scoreboard, clear of the teammates and the thumbs. Hidden while the goal view is up.
-  if (o.hints && !pv && !flight && !result && !o.shootPrompt && !m.tapsThrough) {
+  if (o.hints && !m.throwingOut && !pv && !flight && !result && !o.shootPrompt && !m.tapsThrough) {
     const y0 = SCOREBOARD_H + 3;
     const boxW = Math.max(...o.hints.map((h) => textWidth(h))) + 8;
     const x0 = m.flipped ? W - boxW : 0; // the far side from the goal being attacked

@@ -36,11 +36,26 @@ function project(x: number, y: number, z: number): Vec & { k: number } {
 
 export function drawGoalieView(r: Renderer, m: Match, shot: ShotFlight | null, result: ShotResult | null, time: number): void {
   drawBackdrop(r);
-  const field = m.players.filter((p) => p.role !== 'GOALIE' && p.pos.y > GOAL_LINE_Y + 1).sort((a, b) => b.pos.y - a.pos.y);
-  for (const p of field) drawRunner(r, p, p.id === shot?.shooterId);
+  const field = m.players.filter((p) => (p.role === 'ATT' || p.role === 'DEF') && p.pos.y > GOAL_LINE_Y + 1).sort((a, b) => b.pos.y - a.pos.y);
+  const waiting = !!shot && shot.hold > 0;
+  const shooter = shot ? field.find((p) => p.id === shot.shooterId) : undefined;
+  for (const p of field) if (!waiting || p !== shooter) drawRunner(r, p, p === shooter ? 1 : 0);
+  if (waiting) {
+    // Before the shot: everything dims but the shooter and the ball.
+    r.rect(0, SCOREBOARD_H, W, H, PALETTE.DIM);
+    if (shooter) drawRunner(r, shooter, swing(shot.hold));
+  }
   drawFrame(r);
 
-  if (shot) {
+  if (shot && waiting) {
+    drawText(r.ctx, 'WATCH THE BALL', W / 2, BAR_Y + 7, PALETTE.HIGHLIGHT, { scale: 2, align: 'center' });
+    if (shooter) {
+      const b = stickHead(shooter, swing(shot.hold));
+      ballAt(r, b, GV.BALL_MIN_PX);
+      r.strokeCircle(b.x, b.y, GV.BALL_MIN_PX + 4 + (time * 12) % 6, PALETTE.HIGHLIGHT);
+    }
+    drawStick(r, shot.goalieFace);
+  } else if (shot) {
     if (!shot.stick) drawText(r.ctx, 'HOLD AND DRAG', W / 2, BAR_Y + 7, PALETTE.HIGHLIGHT, { scale: 2, align: 'center' });
     drawIncoming(r, shot);
     if (shot.stick) {
@@ -80,8 +95,19 @@ function drawBackdrop(r: Renderer): void {
   }
 }
 
+/** The shooter's stick: -1 = cocked back, 1 = followed through. It comes around just before the release. */
+const swing = (hold: number): number => lerp(1, -1, clamp(hold / 0.12, 0, 1));
+
+/** Where the head of a player's stick is on screen. `pose` 0 = carrying, otherwise a shot's swing. */
+function stickHead(p: Player, pose: number): Vec {
+  const at = project(p.pos.x, p.pos.y, 0);
+  const k = at.k * GV.PX_PER_YD_Y * 1.15;
+  const head = pose === 0 ? { x: 0.75, z: 1.45 } : { x: 0.9 * pose, z: 2.05 + 0.3 * (1 - Math.abs(pose)) };
+  return { x: at.x + head.x * k, y: at.y - head.z * k };
+}
+
 /** A field player standing up, about 2 yd tall. */
-function drawRunner(r: Renderer, p: Player, shooting: boolean): void {
+function drawRunner(r: Renderer, p: Player, pose: number): void {
   const at = project(p.pos.x, p.pos.y, 0);
   const k = at.k * GV.PX_PER_YD_Y * 1.15;
   const part = (x0: number, z0: number, x1: number, z1: number, color: string): void =>
@@ -92,9 +118,9 @@ function drawRunner(r: Renderer, p: Player, shooting: boolean): void {
   part(-0.36, 0.7, 0.36, 1.4, p.team === 'HOME' ? PALETTE.HOME : PALETTE.AWAY);
   part(-0.2, 1.42, 0.2, 1.85, '#ffffff');
   part(-0.14, 1.5, 0.14, 1.66, PALETTE.BOARD);
-  const head = shooting ? { x: 0.9, z: 2.05 } : { x: 0.75, z: 1.45 };
-  r.line(at.x + 0.2 * k, at.y - 1.05 * k, at.x + head.x * k, at.y - head.z * k, PALETTE.STICK);
-  r.rect(at.x + head.x * k - 2, at.y - head.z * k - 2, 4, 4, PALETTE.STICK);
+  const head = stickHead(p, pose);
+  r.line(at.x + 0.2 * k * (pose < 0 ? -1 : 1), at.y - 1.05 * k, head.x, head.y, PALETTE.STICK);
+  r.rect(head.x - 2, head.y - 2, 4, 4, PALETTE.STICK);
 }
 
 function drawFrame(r: Renderer): void {
@@ -124,11 +150,12 @@ function drawIncoming(r: Renderer, s: ShotFlight): void {
     const real = project(w.x, w.y, w.z);
     // True perspective hides which way it's going until the last moment, so it's blended with a straight line.
     const p = { x: lerp(real.x, lerp(from.x, to.x, at), GV.READABLE), y: lerp(real.y, lerp(from.y, to.y, at), GV.READABLE) };
-    return { p, radius: Math.max(2, GV.BALL_PX * lerp(real.k, at, GV.READABLE)) };
+    return { p, radius: lerp(GV.BALL_MIN_PX, GV.BALL_PX, lerp(real.k, at, GV.READABLE)) };
   };
-  for (let i = 4; i >= 1; i--) {
-    const back = spot(Math.max(0, t - i * 0.05));
-    r.fillCircle(back.p.x, back.p.y, back.radius * 0.6, `rgba(255,246,200,${0.5 - i * 0.1})`);
+  // A comet tail all the way back toward the shooter.
+  for (let i = 14; i >= 1; i--) {
+    const back = spot(Math.max(0, t - i * 0.025));
+    r.fillCircle(back.p.x, back.p.y, back.radius * (1 - i / 18), `rgba(${PALETTE.COMET},${(0.5 * (1 - i / 16)).toFixed(2)})`);
   }
   const b = spot(t);
   ballAt(r, b.p, b.radius);

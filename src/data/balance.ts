@@ -33,10 +33,11 @@ export const TIME = {
 export const CLOCK = {
   QUARTERS: 4,
   QUARTER_SECONDS: 135, // game-clock length of a quarter with quick-text defense. A game takes about 5 real minutes
-  LIVE_QUARTER_SECONDS: 75, // same when you play defense, since more of the game is live. Also about 5 minutes
+  LIVE_QUARTER_SECONDS: 85, // same when you play defense, since more of the game is live. Also about 5 minutes
   RATE: 1.5, // game-clock seconds per second of live play (slow-mo slows the clock too)
   SHOT_CLOCK: 20, // seconds of live play to get a shot off
   CLEAR_SHOT_CLOCK: 30, // same, when you won the ball on defense and have the whole field to run
+  THEIR_CLEAR_SHOT_CLOCK: 20, // Team B's, when they have the whole field to run
   DEFENSE_SHOT_CLOCK: 14, // Team B's, so a defensive stand stays short
   SHOT_CLOCK_WARN: 5, // turns red at this many seconds
   BREAK_TIME: 2, // real seconds between quarters
@@ -52,7 +53,33 @@ export const FACEOFF = {
   CPU_MIN: 0.21, // Team B's reaction time falls in this range with even ratings
   CPU_MAX: 0.41,
   PER_RATING: 0.01, // and shifts this much per point of Faceoff rating between the two
-  RESULT_TIME: 0.9, // how long who won it shows
+  RESULT_TIME: 0.3, // a beat before the ball squirts out
+  // The winner knocks it back toward their own side, and the wings race in for it.
+  BALL_SPEED_MIN: 7,
+  BALL_SPEED_MAX: 11,
+  BALL_ANGLE_MIN: 0.6, // radians off straight back, to one side or the other. Near 1.57 it's anyone's
+  BALL_ANGLE_MAX: 1.35,
+  CENTER_LOCK: 0.5, // seconds before the two who took it can scoop
+  WING_X: 15, // wings line up this far either side of the middle
+  WING_BACK: 3, // and this far on their own side
+};
+
+/* ───────────────────────────── Changing ends without stopping play ───────────────────────────── */
+export const FLOW = {
+  OPEN_FIELD_Y: 48, // farther out than this, everyone sprints
+  OPEN_FIELD_SPEED: 1.35, // × top speed
+  RESULT_TIME: 1, // real seconds a save, a wide shot or a whistle shows before play goes on
+  PICKUP_MAX: 3, // real seconds more for the nearest player to get to a dead ball
+  PICKUP_DIST: 1.2,
+  BREAK_SPEED: 0.8, // × top speed: turning upfield as soon as their goalie has it
+  // The goalie's throw after a save.
+  OUTLET_TIME: 3, // your goalie picks somebody after this long
+  THEIR_OUTLET_MIN: 0.7,
+  THEIR_OUTLET_MAX: 1.3,
+  OUTLET_AHEAD: 20, // teammates break this far upfield for it
+  OUTLET_CATCH: 0.93, // at least this likely to be caught if it gets there: they're looking for it
+  OUTLET_LANES: [15, 30, 45],
+  TAP_YD: 5, // tap this close to a teammate to throw to them
 };
 
 /* ───────────────────────────── Simulated Team B attack (when playing defense is turned off) ───────────────────────────── */
@@ -108,7 +135,8 @@ export const STOP = {
   ASSIST_SPEED: 0.62, // with your thumb off the stick, your defender stays in front at this pace
   SWITCH_LEAD: 1.5, // on a loose ball, you switch to a teammate only if they're this much closer
   // Goalie. Real seconds, since the shot plays in slow motion.
-  SAVE_TIME: 1.0, // how long the shot takes to arrive
+  WATCH_TIME: 0.55, // you see the shooter from the goal this long before the ball leaves their stick
+  SAVE_TIME: 1.0, // then how long the shot takes to arrive
   STICK_SPEED: 1.5, // yd/s the net can move across the goal
   STICK_START_H: 0.45, // it starts in the middle, this high
   // The net's size, drawn exactly this big in the goalie view. A ball inside it is nearly always saved.
@@ -442,7 +470,8 @@ export const GOALIE_VIEW = {
   GROUND_Y: 174, // the goal line's row
   EYE_Z: 1.35, // how high you're looking from
   EYE_BACK: 3, // higher = far things look bigger
-  BALL_PX: 11, // the ball's radius when it reaches you
+  BALL_PX: 13, // the ball's radius when it reaches you
+  BALL_MIN_PX: 5, // and never smaller than this, so you can always find it
   READABLE: 0.5, // 0 = true perspective, 1 = the ball flies in a straight line on screen
 };
 
@@ -458,12 +487,6 @@ export const HUD = {
 
 /* ───────────────────────────── Prototype lineup ───────────────────────────── */
 const ATT_RATINGS = { speed: 7, stickSkill: 7, shotPower: 7, accuracy: 7, defense: 3, goaltending: 1, faceoff: 3, stamina: 7 };
-
-/** Where a possession starts after a stop: deep in your own end, with the whole field to run. */
-export const CLEAR_SPOTS: Record<string, { x: number; y: number }> = {
-  A1: { x: 30, y: 86 }, A2: { x: 46, y: 64 }, A3: { x: 14, y: 64 },
-  D1: { x: 30, y: 72 }, D2: { x: 44, y: 58 }, D3: { x: 16, y: 58 },
-};
 
 export const PROTOTYPE: { SEED: number; START_JITTER: number; PLAYERS: PrototypePlayer[] } = {
   SEED: 20261126,
