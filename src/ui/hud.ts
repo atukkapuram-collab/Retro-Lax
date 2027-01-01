@@ -6,6 +6,7 @@ import { len, norm, scale, add, sub, type Vec } from '../core/vec';
 import type { FacePoint } from '../match/entities';
 import { passPull01 } from '../match/passing';
 import type { CpuOutcome, Match, ShotResult } from '../match/match';
+import { drawGoalieView } from './goalieView';
 import { faceToInset, INSET_FRAME_H, INSET_FRAME_W, INSET_PANEL, INSET_TOP } from './inset';
 import { drawGameScreen } from './gameScreens';
 import { drawText, textWidth } from './pixelFont';
@@ -38,17 +39,22 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
     r.strokeRect(1, 1, W - 2, H - 2, PALETTE.BULLET);
   }
 
+  // Team B's shots are seen through your goalie's eyes instead of in the close-up.
+  const against = m.saving || !!m.shotResult?.against;
+  if (against) drawGoalieView(r, m, m.ball.shot, m.shotResult, o.time);
+
   drawScoreboard(r, m);
 
   // Goal view: see-through when in range, solid while aiming, in flight and for the result.
   const pv = m.shotPreview();
   const flight = m.ball.shot;
   const result = m.shotResult;
-  if (pv) drawInset(r, pv.goalieFace, pv.aim, pv.spread, pv.power, pv.type);
+  if (against) {
+    // Already drawn.
+  } else if (pv) drawInset(r, pv.goalieFace, pv.aim, pv.spread, pv.power, pv.type);
   else if (flight) {
-    drawInset(r, flight.goalieFace, m.flipped ? null : flight.aim, null, null, m.flipped ? null : flight.type);
+    drawInset(r, flight.goalieFace, flight.aim, null, null, flight.type);
     drawIncomingBall(r, flight.final, flight.elapsed / flight.path.duration);
-    if (m.saving && !flight.dive) drawText(ctx, o.touch ? 'SWIPE TO SAVE!' : 'DRAG TO SAVE!', W / 2, H - 22, PALETTE.HIGHLIGHT, { scale: 3, align: 'center' });
   } else if (result) drawShotResult(r, result, o.time);
   else if (o.shootPrompt) drawGoalGhost(r, o.shootPrompt);
 
@@ -56,7 +62,7 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
   drawGameScreen(r, m, o.touch);
 
   // Joystick.
-  if (o.joystick) {
+  if (o.joystick && !against) {
     r.strokeCircle(o.joystick.origin.x, o.joystick.origin.y, INPUT.JOYSTICK_RADIUS_PX, PALETTE.JOYSTICK);
     r.fillCircle(o.joystick.cur.x, o.joystick.cur.y, 5, PALETTE.JOYSTICK);
   }
@@ -184,8 +190,7 @@ function drawShotResult(r: Renderer, s: ShotResult, time: number): void {
   drawInset(r, s.goalieFace, null, null, null, null);
   const p = INSET_PANEL;
   const goal = s.kind === 'GOAL';
-  const good = goal !== s.against;
-  const color = s.kind === 'WIDE' ? PALETTE.NEUTRAL : goal ? PALETTE.HIGHLIGHT : good ? PALETTE.GOOD : PALETTE.BAD;
+  const color = goal ? PALETTE.HIGHLIGHT : s.kind === 'SAVE' ? PALETTE.BAD : PALETTE.NEUTRAL;
   const spot = ballSpot(s.final);
   if (goal) {
     // Rings spreading through the net from where the ball went in.
@@ -197,9 +202,9 @@ function drawShotResult(r: Renderer, s: ShotResult, time: number): void {
   for (let i = 0; i < 3; i++) r.strokeRect(p.x - i, p.y - i, p.w + i * 2, p.h + i * 2, color);
   const h = 34;
   const y = H - h;
-  r.rect(0, y, W, h, goal ? (good ? PALETTE.HOME : PALETTE.AWAY) : PALETTE.BOARD);
+  r.rect(0, y, W, h, goal ? PALETTE.HOME : PALETTE.BOARD);
   r.rect(0, y, W, 2, color);
-  drawText(r.ctx, s.kind === 'SAVE' ? (s.against ? 'YOU SAVED IT!' : 'SAVED') : goal && s.against ? 'THEY SCORE' : `${s.kind}!`, W / 2, y + 4, color, { scale: 5, align: 'center' });
+  drawText(r.ctx, s.kind === 'SAVE' ? 'SAVED' : `${s.kind}!`, W / 2, y + 4, color, { scale: 5, align: 'center' });
 }
 
 function drawInset(

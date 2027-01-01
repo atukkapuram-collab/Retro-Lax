@@ -48,7 +48,7 @@ import {
 import { PositionHistory, defenderReaction, markTarget, pursue } from './ai/defender';
 import { blockChance, carelessRate, containTarget, cushion, inShotLane, isBeaten, pokeChance, type CarrierRead } from './ai/checks';
 import { createAttackBrain, pickShot, stepAttack, type AttackBrain } from './ai/attacker';
-import { diveSaveChance, diveTarget, goalieHome, goalieReactionDelay, saveChance, stepDive, stepFacePoint } from './ai/goalie';
+import { goalieHome, goalieReactionDelay, saveChance, stepFacePoint, stepStick, stickSaveChance } from './ai/goalie';
 import { createTeammateBrain, teammateTarget, type TeammateBrain } from './ai/teammate';
 
 export type ResultKind = 'GOAL' | 'SAVE' | 'WIDE' | 'PICKED OFF' | 'TURNOVER' | 'OUT' | 'SHOT CLOCK';
@@ -668,12 +668,18 @@ export class Match {
     g.cooldown = STOP.HIT_MISS_RECOVER + STOP.LUNGE_COOLDOWN;
   }
 
-  /** Swipe while a shot is coming: `dir` is on the goal face, x right and y up. One try per shot. */
-  dive(dir: Vec): boolean {
+  /** Drag while a shot is coming: sends the goalie's stick toward a spot on the goal face, until the ball arrives. */
+  moveStick(to: FacePoint): boolean {
     const s = this.ball.shot;
-    if (!this.saving || !s || s.dive || len(dir) === 0) return false;
-    s.dive = diveTarget(s.goalieFace, dir, clampToFrame(s.final));
+    if (!this.saving || !s) return false;
+    s.stick = clampToFrame(to);
     return true;
+  }
+
+  /** Where the goalie's stick is headed. */
+  get stickTarget(): FacePoint | null {
+    const s = this.saving ? this.ball.shot : null;
+    return s ? (s.stick ?? s.goalieFace) : null;
   }
 
   private bodying(): boolean {
@@ -1447,9 +1453,9 @@ export class Match {
       type,
       outcome,
       speed,
-      goalieFace: { u: clamp(projectToFace(sp, g.pos), -1, 1), h: GOALIE.READY_H },
+      goalieFace: this.flipped ? { u: 0, h: STOP.STICK_START_H } : { u: clamp(projectToFace(sp, g.pos), -1, 1), h: GOALIE.READY_H },
       reactAt: goalieReactionDelay(g.ratings.goaltending),
-      dive: null,
+      stick: null,
     };
     this.setBody(false);
   }
@@ -1479,9 +1485,9 @@ export class Match {
     if (!s) return;
     s.elapsed += dt;
     if (this.flipped) {
-      // Your save: nothing happens unless you swipe.
+      // Your save: the stick goes where your thumb sends it, and no faster than it can.
       const real = dt / this.timeScale();
-      if (s.dive) s.goalieFace = stepDive(s.goalieFace, s.dive, STOP.DIVE_SPEED * real);
+      if (s.stick) s.goalieFace = stepStick(s.goalieFace, s.stick, STOP.STICK_SPEED * real);
     } else if (s.elapsed >= s.reactAt) {
       s.goalieFace = stepFacePoint(s.goalieFace, clampToFrame(s.final), dt, this.goalie().ratings.goaltending);
     }
@@ -1533,7 +1539,7 @@ export class Match {
 
     const g = this.goalie();
     const shot = clampToFrame(s.final);
-    const p = this.flipped ? diveSaveChance(s.goalieFace, shot) : saveChance({ face: s.goalieFace, shot, type: s.type, goaltending: g.ratings.goaltending });
+    const p = this.flipped ? stickSaveChance(s.goalieFace, shot) : saveChance({ face: s.goalieFace, shot, type: s.type, goaltending: g.ratings.goaltending });
     this.debug.lastSaveP = p;
     if (this.rng.chance(p)) {
       this.giveBall(g);

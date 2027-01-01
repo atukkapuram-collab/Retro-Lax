@@ -4,7 +4,7 @@
  * then slides toward where the ball will cross. The save roll uses how close it got.
  */
 import { DIFFICULTY, FIELD, GOALIE, STOP } from '../../data/balance';
-import { clamp, clamp01, dot, lerp, norm, rating01, sub, type Vec } from '../../core/vec';
+import { clamp, clamp01, lerp, rating01, sub, type Vec } from '../../core/vec';
 import type { FacePoint, ShotType } from '../entities';
 import { GOAL_CENTER, GOAL_HALF_WIDTH } from '../field';
 import { faceDistance } from '../shooting';
@@ -33,26 +33,20 @@ export function stepFacePoint(face: FacePoint, target: FacePoint, dt: number, go
   return { u: face.u + (dx * k) / GOAL_HALF_WIDTH, h: face.h + (dy * k) / FIELD.GOAL_HEIGHT };
 }
 
-/**
- * Your dive: the swipe picks the direction, and the goalie stops wherever along it is nearest the ball.
- * `dir` and the maths are in yards on the goal face, x right and y up.
- */
-export function diveTarget(from: FacePoint, dir: Vec, shot: FacePoint): FacePoint {
-  const d = norm(dir);
-  const to = { x: (shot.u - from.u) * GOAL_HALF_WIDTH, y: (shot.h - from.h) * FIELD.GOAL_HEIGHT };
-  const along = Math.max(0.3, dot(to, d));
-  return { u: clamp(from.u + (d.x * along) / GOAL_HALF_WIDTH, -1, 1), h: clamp01(from.h + (d.y * along) / FIELD.GOAL_HEIGHT) };
-}
-
-/** Moves the stick toward a point at `speed` yd/s. */
-export function stepDive(face: FacePoint, target: FacePoint, dist: number): FacePoint {
+/** Your stick: moves toward a point, at most `dist` yards. */
+export function stepStick(face: FacePoint, target: FacePoint, dist: number): FacePoint {
   const d = faceDistance(face, target);
   const k = d <= dist ? 1 : dist / d;
   return { u: lerp(face.u, target.u, k), h: lerp(face.h, target.h, k) };
 }
 
-export function diveSaveChance(face: FacePoint, shot: FacePoint): number {
-  return STOP.SAVE_BEST * (1 - clamp01((faceDistance(face, shot) - STOP.SAVE_FULL_YD) / STOP.SAVE_REACH_YD));
+/** Whether your net stops it: nearly always when the ball is inside, sometimes off the rim. */
+export function stickSaveChance(net: FacePoint, shot: FacePoint): number {
+  const off = Math.max(
+    (Math.abs(net.u - shot.u) * GOAL_HALF_WIDTH) / STOP.NET_HALF_W,
+    (Math.abs(net.h - shot.h) * FIELD.GOAL_HEIGHT) / STOP.NET_HALF_H,
+  );
+  return STOP.SAVE_IN_NET * (1 - clamp01((off - 1) / (STOP.SAVE_RIM - 1)));
 }
 
 export interface SaveInput {

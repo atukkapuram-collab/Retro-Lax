@@ -128,7 +128,7 @@ Team B attacks toward the left of the screen, with 14 s on the shot clock. You c
 
 - Team B's dodges and shots have a visible tell (a flashing ring and "!").
 - If you get beaten, a teammate slides over late and you switch to them.
-- **Saves:** when they shoot, the goal view comes up in slow motion. Swipe toward the ball; direction and timing both count. One try per shot.
+- **Saves:** when the ball leaves their stick, the view switches to your goalie's eyes, in slow motion. Hold and drag anywhere to move the goalie's stick, and correct it until the ball arrives. A ball that lands inside the stick's net is nearly always saved; the stick can only move so fast, so a late read still gets beaten.
 - **Winning the ball:** a scoop or pick-off turns the play around on the spot. After a save or other stop you start deep in your own end. Either way you run it up yourself, with 30 s on the shot clock.
 - Target: Team B scores on about 3 in 10 possessions against a good player, 4 or 5 against a beginner.
 - The pause screen can switch to **quick text**: a short sequence you tap through, with the outcome rolled from the balance file.

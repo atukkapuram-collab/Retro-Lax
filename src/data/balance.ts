@@ -108,11 +108,14 @@ export const STOP = {
   ASSIST_SPEED: 0.62, // with your thumb off the stick, your defender stays in front at this pace
   SWITCH_LEAD: 1.5, // on a loose ball, you switch to a teammate only if they're this much closer
   // Goalie. Real seconds, since the shot plays in slow motion.
-  SAVE_TIME: 0.9, // how long the shot takes to arrive
-  DIVE_SPEED: 2.9, // yd/s across the goal
-  SAVE_BEST: 0.75, // save chance when the stick gets there
-  SAVE_FULL_YD: 0.15, // this close counts as there
-  SAVE_REACH_YD: 0.55, // and this much farther is no chance
+  SAVE_TIME: 1.0, // how long the shot takes to arrive
+  STICK_SPEED: 1.5, // yd/s the net can move across the goal
+  STICK_START_H: 0.45, // it starts in the middle, this high
+  // The net's size, drawn exactly this big in the goalie view. A ball inside it is nearly always saved.
+  NET_HALF_W: 0.21,
+  NET_HALF_H: 0.31,
+  SAVE_IN_NET: 0.95,
+  SAVE_RIM: 1.7, // off the rim: the chance falls to 0 at this many times the net's size
 };
 
 /* ───────────────────────────── Team B's ball carrier ───────────────────────────── */
@@ -425,10 +428,22 @@ export const INPUT = {
   SHOT_HOLD_TIME: 0.25, // in range, a press held still this long (real seconds) shoots instead of passing
   TAP_TIME: 0.25, // a press let go sooner than this, without sliding, dodges
   SWIPE_PX: 14, // on defense, a slide this long is a swipe
-  SWIPE_SAVE_PX: 9, // shorter for a save, where every moment counts
+  SAVE_PX_PER_U: 30, // drag this far sideways to move the goalie's stick from the middle to a post
+  SAVE_PX_PER_H: 50, // and this far to move it the full height of the goal
   BODY_HOLD_TIME: 0.18, // on defense, a press held still this long bodies up
   DEFENSE_TOGGLE: { x: 60, y: 122, w: 200, h: 26 }, // on the pause screen
   PAUSE_BUTTON: { x: 298, y: 0, w: 22, h: 24 }, // right end of the scoreboard
+};
+
+/* ───────────────────────────── Goalie's-eye view of Team B's shots ───────────────────────────── */
+export const GOALIE_VIEW = {
+  PX_PER_YD_X: 108, // size of the goal mouth on screen
+  PX_PER_YD_Y: 70,
+  GROUND_Y: 174, // the goal line's row
+  EYE_Z: 1.35, // how high you're looking from
+  EYE_BACK: 3, // higher = far things look bigger
+  BALL_PX: 11, // the ball's radius when it reaches you
+  READABLE: 0.5, // 0 = true perspective, 1 = the ball flies in a straight line on screen
 };
 
 /* ───────────────────────────── HUD ───────────────────────────── */

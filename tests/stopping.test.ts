@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { Input, PointerEvt } from '../src/core/input';
 import { mirror } from '../src/core/camera';
 import { dist } from '../src/core/vec';
-import { CLOCK, STOP } from '../src/data/balance';
-import { diveSaveChance, diveTarget } from '../src/match/ai/goalie';
+import { CLOCK, GOALIE_VIEW, INPUT, STOP } from '../src/data/balance';
+import { stickSaveChance } from '../src/match/ai/goalie';
+import { faceToView } from '../src/ui/goalieView';
 import { Controls } from '../src/match/controls';
 import { Match } from '../src/match/match';
 import { playGame, playStand, REGULAR, STOP_HITTER, STOP_IDLE, STOP_LEANER, STOP_NEW, STOP_REGULAR, STOP_SPAMMER, type Stopper } from './bots';
@@ -228,39 +229,53 @@ describe('saves', () => {
       m.step(DT * m.timeScale(), DT);
       t += DT;
     }
-    expect(t).toBeCloseTo(STOP.SAVE_TIME, 1);
+    expect(t).toBeGreaterThan(STOP.SAVE_TIME - 0.1);
+    expect(t).toBeLessThan(STOP.SAVE_TIME + 0.1);
   });
 
-  it('a swipe the right way saves most, the wrong way or none saves few, and you get one try', () => {
-    const rate = (way: number): number => {
+  it('getting the net there saves nearly all, the wrong side or nothing saves few', () => {
+    const rate = (aim: 'there' | 'wrong side' | 'nothing'): number => {
       let saves = 0;
       const n = 60;
       for (let s = 1; s <= n; s++) {
         const m = shotAtYou(s * 50);
-        const f = m.ball.shot!;
-        const dir = { x: (f.final.u - f.goalieFace.u) * way, y: (f.final.h - f.goalieFace.h) * 2 * way };
+        const f = m.ball.shot!.final;
         run(m, 0.35);
-        if (way) {
-          expect(m.dive(dir)).toBe(true);
-          expect(m.dive(dir)).toBe(false);
-        }
+        if (aim === 'there') m.moveStick(f);
+        if (aim === 'wrong side') m.moveStick({ u: f.u > 0 ? -0.8 : 0.8, h: f.h });
         run(m, 2, () => !m.saving);
         if (m.lastResult === 'SAVE') saves++;
         else expect(m.score.AWAY).toBe(1);
       }
       return saves / n;
     };
-    const right = rate(1);
-    expect(right).toBeGreaterThan(0.55);
-    expect(rate(-1)).toBeLessThan(right / 2);
-    expect(rate(0)).toBeLessThan(right / 2);
+    expect(rate('there')).toBeGreaterThan(0.85);
+    expect(rate('wrong side')).toBeLessThan(0.2);
+    expect(rate('nothing')).toBeLessThan(0.35);
   });
 
-  it('the dive goes where you swiped', () => {
-    const from = { u: 0, h: 0.45 };
-    const shot = { u: 0.8, h: 0.85 };
-    expect(diveSaveChance(diveTarget(from, { x: 1, y: 1 }, shot), shot)).toBeGreaterThan(0.6);
-    expect(diveSaveChance(diveTarget(from, { x: -1, y: 1 }, shot), shot)).toBe(0);
+  it('the stick can change direction mid-shot, but too late is too late', () => {
+    for (const [at, saved] of [[0.4, true], [1.0, false]] as const) {
+      let saves = 0;
+      for (let s = 1; s <= 30; s++) {
+        const m = shotAtYou(s * 50);
+        const f = m.ball.shot!.final;
+        m.moveStick({ u: f.u > 0 ? -0.5 : 0.5, h: f.h });
+        run(m, at);
+        m.moveStick(f);
+        run(m, 2, () => !m.saving);
+        if (m.lastResult === 'SAVE') saves++;
+      }
+      if (saved) expect(saves).toBeGreaterThan(20);
+      else expect(saves).toBeLessThan(12);
+    }
+  });
+
+  it('the net on screen is the area that saves', () => {
+    const net = { u: 0, h: 0.5 };
+    expect(stickSaveChance(net, { u: STOP.NET_HALF_W * 0.95, h: 0.5 })).toBe(STOP.SAVE_IN_NET);
+    expect(stickSaveChance(net, { u: 0, h: 0.5 + (STOP.NET_HALF_H / 2) * 0.95 })).toBe(STOP.SAVE_IN_NET);
+    expect(stickSaveChance(net, { u: STOP.NET_HALF_W * STOP.SAVE_RIM * 1.01, h: 0.5 })).toBe(0);
   });
 });
 
@@ -314,14 +329,59 @@ describe('touch on defense', () => {
     expect(s.stopping.dir.y).toBeLessThan(-0.9);
   });
 
-  it('on a shot, a swipe anywhere dives that way', () => {
+  it('on a shot, dragging anywhere moves the stick the same way on screen, and back', () => {
     const m = shotAtYou();
     const touch = setup(m);
+    const screen = () => faceToView(m.stickTarget!);
+    const start = screen();
     touch('down', 80, 120, { x: 80, y: 120 });
+    expect(m.ball.shot!.stick).toBeNull(); // resting a thumb doesn't move it
     touch('move', 95, 105, { x: 80, y: 120 });
-    const f = m.ball.shot!;
-    expect(f.dive!.u).toBeGreaterThan(f.goalieFace.u);
-    expect(f.dive!.h).toBeGreaterThan(f.goalieFace.h);
+    expect(screen().x).toBeGreaterThan(start.x + 20);
+    expect(screen().y).toBeLessThan(start.y - 20);
+    touch('move', 200, 105, { x: 80, y: 120 }); // way past the post
+    const post = screen().x;
+    touch('move', 190, 105, { x: 80, y: 120 });
+    expect(screen().x).toBeLessThan(post - 20); // turning back answers at once
+  });
+
+  it('a thumb already down takes over the stick without jumping', () => {
+    const m = stand();
+    run(m, 0.5);
+    for (const d of m.defenders()) d.pos = { x: 5, y: 60 };
+    m.carrier!.pos = { x: 30, y: 27 };
+    const touch = setup(m);
+    touch('down');
+    touch('move', 265, 124);
+    for (let i = 0; i < 200 && !m.saving; i++) {
+      m.step(DT * m.timeScale(), DT);
+      touch('wait');
+    }
+    expect(m.saving).toBe(true);
+    const before = faceToView(m.stickTarget!).x;
+    touch('move', 275, 124);
+    expect(faceToView(m.stickTarget!).x - before).toBeCloseTo((10 / INPUT.SAVE_PX_PER_U) * GOALIE_VIEW.PX_PER_YD_X, 0);
+  });
+});
+
+describe('a thumb that was already down', () => {
+  it('moves the stick after a lunge used up its press, but the joystick thumb does not', () => {
+    const m = shotAtYou();
+    const controls = new Controls();
+    const queue: PointerEvt[] = [];
+    const input = { drain: () => queue.splice(0), takePressed: () => new Set(), takeReleased: () => new Set(), keysDown: new Set(), hover: null, touchCount: () => 1 } as unknown as Input;
+    controls.update(input, m, false);
+    const move = (id: number, x: number) => {
+      queue.push({ type: 'move', track: { id, kind: 'touch', button: 0, start: { x: 260, y: 120 }, pos: { x, y: 120 }, startTime: 0 } });
+      controls.update(input, m, false);
+    };
+    controls.move = { id: 7, origin: { x: 60, y: 120 }, cur: { x: 60, y: 120 } };
+    move(7, 62);
+    move(7, 70);
+    expect(m.ball.shot!.stick).toBeNull();
+    move(1, 250);
+    move(1, 260);
+    expect(m.ball.shot!.stick!.u).toBeLessThan(0);
   });
 });
 
