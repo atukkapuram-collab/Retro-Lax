@@ -22,10 +22,16 @@ import { carryPos } from './physics';
 const P = DISPLAY.PIXELS_PER_YARD;
 
 export function drawMatch(r: Renderer, m: Match, cam: Camera, t: number): void {
+  // The field looks the same from both ends, so it's always drawn as if you were attacking.
+  cam.flipped = false;
   drawField(r, m, cam);
+  // The goalie at the quiet end.
+  const spare = cam.toScreen(m.flipped ? { x: GOAL_CENTER.x, y: GOAL_LINE_Y + 1.4 } : { x: GOAL_CENTER.x, y: FAR_GOAL_LINE_Y - 1.4 });
+  r.fillCircle(spare.x, spare.y, 4, PALETTE.GOALIE);
+  cam.flipped = m.flipped;
   // Shadows first so every body sits on top of them.
   for (const p of m.players) drawShadow(r, cam, p);
-  const sorted = [...m.players].sort((a, b) => a.pos.x - b.pos.x) // world x runs down the screen;
+  const sorted = [...m.players].sort((a, b) => cam.toScreen(a.pos).y - cam.toScreen(b.pos).y);
   for (const p of sorted) drawPlayer(r, m, cam, p, t);
   drawPassPreview(r, m, cam);
   drawBall(r, m, cam);
@@ -63,12 +69,13 @@ function drawField(r: Renderer, m: Match, cam: Camera): void {
 
   // Shooting arc around the attacked goal (front half only); brighter when you're in range.
   const c = m.carrier;
-  const inRange = !!c && c.team === 'HOME' && inShootingRange(c.pos);
-  const g = cam.toScreen(GOAL_CENTER);
+  const inRange = !!c && c.role === 'ATT' && inShootingRange(c.pos);
+  const g = cam.toScreen(m.flipped ? { x: GOAL_CENTER.x, y: FAR_GOAL_LINE_Y } : GOAL_CENTER);
+  const turn = m.flipped ? Math.PI : 0;
   ctx.strokeStyle = inRange ? PALETTE.LINE_RANGE : PALETTE.LINE_FAINT;
   ctx.setLineDash([2, 3]);
   ctx.beginPath();
-  ctx.arc(g.x + 0.5, g.y + 0.5, FIELD.SHOOTING_RANGE * P, Math.PI / 2, (Math.PI * 3) / 2);
+  ctx.arc(g.x + 0.5, g.y + 0.5, FIELD.SHOOTING_RANGE * P, Math.PI / 2 + turn, (Math.PI * 3) / 2 + turn);
   ctx.stroke();
   ctx.setLineDash([]);
 
@@ -130,10 +137,37 @@ function drawPlayer(r: Renderer, m: Match, cam: Camera, p: Player, t: number): v
     }
   }
 
+  // Your lunge does too; bodying up shows as a solid brace.
+  if (m.flipped && p.id === m.controlledId) {
+    const g = m.stopping;
+    if (g.lunge > 0) {
+      for (let i = 3; i >= 1; i--) {
+        const at = cam.toScreen({ x: p.pos.x - g.dir.x * i * 0.9, y: p.pos.y - g.dir.y * i * 0.9 });
+        r.fillCircle(at.x, at.y, rad, `rgba(120,170,255,${0.5 / i})`);
+      }
+    }
+    if (g.body) r.strokeCircle(s.x, s.y, rad + 3, PALETTE.HIGHLIGHT);
+  }
+
+  // Team B's tells: planting for a dodge (yellow, leaning that way) or winding up a shot (red).
+  const tell = m.flipped && p === m.carrier ? m.attack : null;
+  if (tell?.tell || tell?.windup != null) {
+    const color = tell.tell ? PALETTE.HIGHLIGHT : PALETTE.BAD;
+    r.strokeCircle(s.x, s.y, rad + 2, Math.floor(t * 16) % 2 === 0 ? '#ffffff' : color);
+    drawText(r.ctx, '!', s.x + 1, s.y - rad - 11, color, { align: 'center' });
+    if (tell.tell) {
+      const to = cam.toScreen({ x: p.pos.x + tell.tell.dir.x * 2.6, y: p.pos.y + tell.tell.dir.y * 2.6 });
+      r.line(s.x, s.y, to.x, to.y, color);
+    }
+  }
+
   // Stick: from the body to the stick head (where a carried ball sits).
   let head = cam.toScreen(carryPos(p), BALL.CARRY_Z);
   let stick = PALETTE.STICK;
-  if (p.poke) {
+  if (m.flipped && p.id === m.controlledId && m.stopping.lunge > 0) {
+    head = cam.toScreen({ x: p.pos.x + m.stopping.dir.x * 2.1, y: p.pos.y + m.stopping.dir.y * 2.1 }, BALL.CARRY_Z);
+    stick = '#ffffff';
+  } else if (p.poke) {
     // Winding up, the stick pulls back and flashes. Then it jabs.
     const windup = p.poke.phase === 'WINDUP';
     const jab = !windup && p.poke.time > CHECK.RECOVER - 0.15;

@@ -32,9 +32,12 @@ export const TIME = {
 /* ───────────────────────────── Game clock (PRD §3.1) ───────────────────────────── */
 export const CLOCK = {
   QUARTERS: 4,
-  QUARTER_SECONDS: 135, // game-clock length of a quarter. A whole game takes about 5 real minutes
+  QUARTER_SECONDS: 135, // game-clock length of a quarter with quick-text defense. A game takes about 5 real minutes
+  LIVE_QUARTER_SECONDS: 75, // same when you play defense, since more of the game is live. Also about 5 minutes
   RATE: 1.5, // game-clock seconds per second of live play (slow-mo slows the clock too)
   SHOT_CLOCK: 20, // seconds of live play to get a shot off
+  CLEAR_SHOT_CLOCK: 30, // same, when you won the ball on defense and have the whole field to run
+  DEFENSE_SHOT_CLOCK: 14, // Team B's, so a defensive stand stays short
   SHOT_CLOCK_WARN: 5, // turns red at this many seconds
   BREAK_TIME: 2, // real seconds between quarters
   BREAK_TAP_GUARD: 0.5, // a tap can skip the break after this long, so leftover taps don't
@@ -52,7 +55,7 @@ export const FACEOFF = {
   RESULT_TIME: 0.9, // how long who won it shows
 };
 
-/* ───────────────────────────── Simulated Team B attack (until you can play defense) ───────────────────────────── */
+/* ───────────────────────────── Simulated Team B attack (when playing defense is turned off) ───────────────────────────── */
 export const CPU_ATTACK = {
   STEP_TIME: 0.9, // real seconds each action shows; a tap moves on right away
   MIN_MIDDLE_STEPS: 1, // actions between bringing it up and the finish
@@ -66,6 +69,69 @@ export const CPU_ATTACK = {
   SAVE_WEIGHT: 4,
   MISS_WEIGHT: 3,
   TURNOVER_WEIGHT: 3,
+};
+
+/* ───────────────────────────── Your moves on defense ───────────────────────────── */
+export const STOP = {
+  // Tap: poke.
+  POKE_HIT: 0.32, // × CHECK's chance to land one at any old time
+  POKE_RECOVER: 0.75, // off balance this long after a miss
+  POKE_COOLDOWN: 0.35,
+  TELL_BONUS: 1.7, // × that again while they plant for a dodge or wind up a shot
+  // Hold: body up. Slows and steers them, but a roll dodge beats it if you don't let go.
+  BODY_SPEED: 0.75, // your speed while bodying
+  BODY_RANGE: 2.7,
+  BODY_SLOW: 0.45, // theirs
+  BODY_PUSH: 2, // yd/s shoved away from you
+  ROLL_STUN: 0.7, // you, after they roll off it
+  // Swipe: lunge.
+  LUNGE_TIME: 0.24,
+  LUNGE_SPEED: 1.9, // × your top speed
+  LUNGE_RECOVER: 0.6, // off balance after it, unless it paid off
+  LUNGE_COOLDOWN: 0.4,
+  LUNGE_REACH: 2.1, // stick reach for passes while lunging
+  LUNGE_CUT_OFF: 2.6, // this close, a lunge stops a dodge
+  LUNGE_PICK: 0.85, // chance to pick off a pass in that reach
+  LUNGE_STRIP: 0.15, // chance to knock it loose when you cut off a dodge
+  LUNGE_BLOCK: 0.9, // chance to block a shot you're in the way of
+  ASSIST_SPEED: 0.62, // with your thumb off the stick, your defender stays in front at this pace
+  SWITCH_LEAD: 1.5, // on a loose ball, you switch to a teammate only if they're this much closer
+  // Goalie. Real seconds, since the shot plays in slow motion.
+  SAVE_TIME: 0.9, // how long the shot takes to arrive
+  DIVE_SPEED: 2.9, // yd/s across the goal
+  SAVE_BEST: 0.75, // save chance when the stick gets there
+  SAVE_FULL_YD: 0.15, // this close counts as there
+  SAVE_REACH_YD: 0.55, // and this much farther is no chance
+};
+
+/* ───────────────────────────── Team B's ball carrier ───────────────────────────── */
+export const ATTACK = {
+  START_BACK: 14, // yd farther out than your own attacks start, so you have time to get set
+  DRIVE_SPEED: 0.8, // jogging it in, until they dodge
+  ENGAGE_DIST: 3.8, // a defender this close in front makes them work for it
+  PATIENCE_MIN: 0.3, // seconds of probing before a dodge
+  PATIENCE_MAX: 0.8,
+  TELL: 0.34, // they plant this long before a dodge: your cue
+  ROLL_TELL: 0.42, // same, when you're bodying them
+  TELL_SPEED: 0.25,
+  BURST_TIME: 0.42,
+  BURST_SPEED: 1.5, // × top speed
+  PROBE_SPEED: 0.7,
+  OPEN_SIDE_SHARE: 0.75, // how often a dodge goes to the side you left open
+  SHOOT_FROM_MIN: 8, // each possession they pick a distance they like
+  SHOOT_FROM_MAX: 12,
+  WINDUP: 0.4, // before a shot
+  WINDUP_SPEED: 0.4,
+  DESPERATE_CLOCK: 3, // shoots from anywhere in range with this little left
+  LAST_GASP_CLOCK: 1.2, // even with somebody in the way
+  CORNER_SHARE: 0.7,
+  OPEN_DIST: 2.2,
+  MIN_PASS: 6,
+  SEE_OPEN: 0.45, // how long they take to spot the player a slide left open
+  PASS_WAIT_MIN: 2,
+  PASS_WAIT_MAX: 5,
+  BODIED_PASS_RUSH: 2, // looks to pass this much sooner while bodied
+  CHASE_BOOST: 1.12, // after losing the ball, they sprint back this much faster until they're goal-side
 };
 
 /* ───────────────────────────── Teams ───────────────────────────── */
@@ -347,6 +413,10 @@ export const INPUT = {
   JOYSTICK_DEAD_ZONE: 0.15, // fraction of radius ignored
   SHOT_HOLD_TIME: 0.25, // in range, a press held still this long (real seconds) shoots instead of passing
   TAP_TIME: 0.25, // a press let go sooner than this, without sliding, dodges
+  SWIPE_PX: 14, // on defense, a slide this long is a swipe
+  SWIPE_SAVE_PX: 9, // shorter for a save, where every moment counts
+  BODY_HOLD_TIME: 0.18, // on defense, a press held still this long bodies up
+  DEFENSE_TOGGLE: { x: 60, y: 122, w: 200, h: 26 }, // on the pause screen
   PAUSE_BUTTON: { x: 298, y: 0, w: 22, h: 24 }, // right end of the scoreboard
 };
 
@@ -362,6 +432,12 @@ export const HUD = {
 
 /* ───────────────────────────── Prototype lineup ───────────────────────────── */
 const ATT_RATINGS = { speed: 7, stickSkill: 7, shotPower: 7, accuracy: 7, defense: 3, goaltending: 1, faceoff: 3, stamina: 7 };
+
+/** Where a possession starts after a stop: deep in your own end, with the whole field to run. */
+export const CLEAR_SPOTS: Record<string, { x: number; y: number }> = {
+  A1: { x: 30, y: 86 }, A2: { x: 46, y: 64 }, A3: { x: 14, y: 64 },
+  D1: { x: 30, y: 72 }, D2: { x: 44, y: 58 }, D3: { x: 16, y: 58 },
+};
 
 export const PROTOTYPE: { SEED: number; START_JITTER: number; PLAYERS: PrototypePlayer[] } = {
   SEED: 20261126,

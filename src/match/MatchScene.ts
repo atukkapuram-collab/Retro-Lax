@@ -12,6 +12,20 @@ import { drawMatch } from './render';
 const TOUCH_HINTS = ['LEFT SIDE: DRAG TO MOVE', 'RIGHT SIDE: SLIDE BACK TO PASS', 'TAP RIGHT SIDE: DODGE A POKE', 'IN RANGE: HOLD STILL TO SHOOT'];
 const MOUSE_HINTS = ['WASD / ARROWS: MOVE', 'CLICK, DRAG BACK: PASS', 'CLICK OR E: DODGE A POKE', 'IN RANGE, HOLD CLICK OR SPACE: SHOOT'];
 
+const TOUCH_DEFENSE_HINTS = ['LEFT SIDE: STAY IN FRONT', 'TAP: POKE CHECK', 'HOLD: BODY UP', 'SWIPE: LUNGE'];
+const MOUSE_DEFENSE_HINTS = ['WASD / ARROWS: STAY IN FRONT', 'CLICK OR E: POKE CHECK', 'HOLD CLICK OR SPACE: BODY UP', 'DRAG OR SHIFT: LUNGE'];
+
+/** Remembers the pause screen's choice between playing defense and quick text. */
+const DEFENSE_KEY = 'retro-lax-defense';
+
+function savedPlayDefense(): boolean {
+  try {
+    return localStorage.getItem(DEFENSE_KEY) !== 'text';
+  } catch {
+    return true; // storage blocked
+  }
+}
+
 /** One game after another, from the opening faceoff to the final screen. */
 export class MatchScene implements Scene {
   /** Seeded by the time, so no two games go the same. */
@@ -22,11 +36,13 @@ export class MatchScene implements Scene {
   private debug = false;
   private time = 0;
   private hintTime = HUD.HINT_DURATION;
+  private defenseHintTime = HUD.HINT_DURATION;
 
   constructor(
     private r: Renderer,
     private input: Input,
   ) {
+    this.match.playDefense = savedPlayDefense();
     this.match.newGame();
     this.camera.follow(this.match.ball.pos, 0, true);
   }
@@ -39,6 +55,14 @@ export class MatchScene implements Scene {
       this.match.cancelAim();
       this.controls.reset();
     }
+    if (a.toggleDefense) {
+      this.match.playDefense = !this.match.playDefense;
+      try {
+        localStorage.setItem(DEFENSE_KEY, this.match.playDefense ? 'live' : 'text');
+      } catch {
+        // Storage blocked: the choice still holds until the page closes.
+      }
+    }
     if (a.reset) {
       this.match.newGame();
       this.controls.reset();
@@ -48,9 +72,11 @@ export class MatchScene implements Scene {
 
     this.time += dt;
     // Hints fade faster once the player has started playing.
-    if (this.hintTime > 0 && this.match.state === 'LIVE') this.hintTime -= this.controls.interacted ? dt * 2 : dt;
+    if (this.match.canDefend()) this.defenseHintTime -= dt;
+    else if (this.hintTime > 0 && this.match.state === 'LIVE') this.hintTime -= this.controls.interacted ? dt * 2 : dt;
 
     this.match.step(dt * this.match.timeScale(), dt);
+    this.camera.flipped = this.match.flipped;
     this.camera.follow(this.match.ball.pos, dt);
   }
 
@@ -66,7 +92,9 @@ export class MatchScene implements Scene {
       paused: this.paused,
       joystick: this.controls.move ? { origin: this.controls.move.origin, cur: this.controls.move.cur } : null,
       passSlide: this.controls.pass,
-      hints: this.hintTime > 0 ? (touch ? TOUCH_HINTS : MOUSE_HINTS) : null,
+      hints: this.match.flipped
+        ? this.defenseHintTime > 0 ? (touch ? TOUCH_DEFENSE_HINTS : MOUSE_DEFENSE_HINTS) : null
+        : this.hintTime > 0 ? (touch ? TOUCH_HINTS : MOUSE_HINTS) : null,
       touch,
       shootPrompt: showRange ? 'HOLD TO SHOOT' : null,
     });

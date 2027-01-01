@@ -94,6 +94,8 @@ export interface ShotFlight {
   speed: number;
   goalieFace: FacePoint;
   reactAt: number;
+  /** Your save on a Team B shot: where your swipe sends the goalie's stick. */
+  dive: FacePoint | null;
 }
 
 export interface Ball {
