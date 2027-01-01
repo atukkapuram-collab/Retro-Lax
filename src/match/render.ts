@@ -180,7 +180,6 @@ function drawPlayer(r: Renderer, m: Match, cam: Camera, p: Player, t: number): v
 
   r.fillCircle(s.x, s.y, rad, color);
   if (p.id === m.controlledId) r.strokeCircle(s.x, s.y, rad + 1, '#ffffff');
-  if (m.throwingOut && p.role === 'ATT') r.strokeCircle(s.x, s.y, rad + 3, Math.floor(t * 5) % 2 === 0 ? PALETTE.HIGHLIGHT : '#ffffff');
   if (p.cutting && Math.floor(t * 8) % 2 === 0) r.strokeCircle(s.x, s.y, rad + 2, PALETTE.HIGHLIGHT);
 
   r.rect(head.x - 1, head.y - 1, p.poke ? 3 : 2, p.poke ? 3 : 2, stick);

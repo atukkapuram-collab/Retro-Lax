@@ -61,7 +61,7 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
   if (m.cpu) drawCpuAttack(r, m, o.touch);
   drawGameScreen(r, m, o.touch);
 
-  if (m.throwingOut) drawText(ctx, o.touch ? 'TAP A TEAMMATE' : 'CLICK A TEAMMATE', 8, SCOREBOARD_H + 7, PALETTE.HIGHLIGHT, { scale: 2 });
+  if (m.throwingOut && !m.aim) drawText(ctx, o.touch ? 'SLIDE BACK TO THROW' : 'DRAG BACK TO THROW', 8, SCOREBOARD_H + 7, PALETTE.HIGHLIGHT, { scale: 2 });
 
   // Joystick.
   if (o.joystick && !against) {

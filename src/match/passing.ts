@@ -12,8 +12,9 @@ import { BALL, PASS } from '../data/balance';
 import { add, clamp, clamp01, dist, len, lerp, norm, rating01, scale, sub, type Vec, type Vec3 } from '../core/vec';
 
 /** Where the ball should come down. `pull` is the drag in canvas px, turned to field directions. */
-export function passAimPoint(from: Vec, pull: Vec): Vec {
-  return add(from, scale(norm(pull), -PASS.MAX_THROW_YD * passPull01(pull)));
+/** `range` = how far a full pull goes: goalies throw farther. */
+export function passAimPoint(from: Vec, pull: Vec, range: number = PASS.MAX_THROW_YD): Vec {
+  return add(from, scale(norm(pull), -range * passPull01(pull)));
 }
 
 /** The teammate closest to the aim point, counting where a runner will be when the ball gets there. */

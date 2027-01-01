@@ -1,10 +1,10 @@
 /** The ball changes hands without anyone jumping to a new spot. */
 import { describe, expect, it } from 'vitest';
-import { CPU_ATTACK, STOP } from '../src/data/balance';
+import { FLOW, PASS, STOP } from '../src/data/balance';
 import { mirror } from '../src/core/camera';
 import type { Input, PointerEvt } from '../src/core/input';
 import { Rng } from '../src/core/rng';
-import { dist, type Vec } from '../src/core/vec';
+import { dist, scale, sub, type Vec } from '../src/core/vec';
 import { Controls } from '../src/match/controls';
 import { Match } from '../src/match/match';
 import { createBot, createStopper, REGULAR, STOP_REGULAR } from './bots';
@@ -71,7 +71,7 @@ describe('changing ends', () => {
       const m = saved(s * 20);
       expect(m.carrier?.team).toBe('HOME');
       expect(m.carrier!.pos.y).toBeGreaterThan(85); // at your own goal
-      run(m, 2.5);
+      run(m, FLOW.OUTLET_TIME - 0.5);
       expect(m.throwingOut).toBe(true); // giving you time to choose
       run(m, 1, () => !m.throwingOut);
       expect(m.ball.state).toBe('PASS');
@@ -81,19 +81,31 @@ describe('changing ends', () => {
     expect(caught).toBeGreaterThanOrEqual(14);
   });
 
-  it('tapping a teammate throws to that one', () => {
+  it('sliding back throws it like any other pass, and farther than a runner can', () => {
     for (const i of [0, 1, 2]) {
       const m = saved();
       const controls = new Controls();
       const queue: PointerEvt[] = [];
       const input = { drain: () => queue.splice(0), takePressed: () => new Set(), takeReleased: () => new Set(), keysDown: new Set(), hover: null, touchCount: () => 1 } as unknown as Input;
-      run(m, CPU_ATTACK.TAP_GUARD + 0.1);
+      run(m, 1.2);
       const mate = m.attackers()[i];
-      const start = { x: 100, y: 100 };
-      queue.push({ type: 'down', track: { id: 1, kind: 'touch', button: 0, start, pos: start, startTime: 0 } });
-      controls.update(input, m, false, () => mate.pos);
+      const start = { x: 230, y: 100 };
+      const touch = (type: PointerEvt['type'], pos: Vec) => {
+        queue.push({ type, track: { id: 1, kind: 'touch', button: 0, start, pos, startTime: 0 } });
+        controls.update(input, m, false);
+      };
+      touch('down', start);
+      touch('up', start);
+      expect(m.throwingOut).toBe(true); // a tap does nothing
+      const pull = scale(sub(m.carrier!.pos, mate.pos), PASS.MAX_PULL_PX / FLOW.OUTLET_RANGE);
+      const end = { x: start.x - pull.y, y: start.y + pull.x };
+      touch('down', start);
+      touch('move', end);
+      expect(m.passPreview()?.receiver.id).toBe(mate.id);
+      touch('up', end);
       expect(m.ball.pass?.receiverId).toBe(mate.id);
     }
+    expect(FLOW.OUTLET_RANGE).toBeGreaterThan(PASS.MAX_THROW_YD);
   });
 
   it('their goalie throws it out too, and you defend from where you are', () => {

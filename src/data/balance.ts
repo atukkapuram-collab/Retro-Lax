@@ -73,13 +73,14 @@ export const FLOW = {
   PICKUP_DIST: 1.2,
   BREAK_SPEED: 0.8, // × top speed: turning upfield as soon as their goalie has it
   // The goalie's throw after a save.
-  OUTLET_TIME: 3, // your goalie picks somebody after this long
+  OUTLET_TIME: 4, // if you never start a throw, your goalie picks somebody after this long
+  OUTLET_RANGE: 46, // how far a full-power throw goes: farther than anyone else's
   THEIR_OUTLET_MIN: 0.7,
   THEIR_OUTLET_MAX: 1.3,
   OUTLET_AHEAD: 20, // teammates break this far upfield for it
+  OUTLET_DEEP: 14, // and the middle one goes this much deeper
   OUTLET_CATCH: 0.93, // at least this likely to be caught if it gets there: they're looking for it
   OUTLET_LANES: [15, 30, 45],
-  TAP_YD: 5, // tap this close to a teammate to throw to them
 };
 
 /* ───────────────────────────── Simulated Team B attack (when playing defense is turned off) ───────────────────────────── */

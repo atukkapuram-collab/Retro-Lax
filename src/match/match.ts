@@ -457,7 +457,7 @@ export class Match {
     this.pop(this.flipped ? 'GET BACK!' : 'RUN IT UP', 'good', false);
   }
 
-  /** Your goalie has the ball and is waiting for you to pick who to throw to. */
+  /** Your goalie has the ball and is waiting for you to throw it. */
   get throwingOut(): boolean {
     return this.state === 'LIVE' && !this.flipped && this.carrier?.role === 'KEEPER';
   }
@@ -471,14 +471,8 @@ export class Match {
     if (!mate) return false;
     this.aim = null;
     const at = add(mate.pos, scale(mate.vel, 0.5));
-    this.doPass({ kind: 'PASS', pull: scale(sub(k.pos, at), PASS.MAX_PULL_PX / PASS.MAX_THROW_YD), realTime: 0 }, mate);
+    this.doPass({ kind: 'PASS', pull: scale(sub(k.pos, at), PASS.MAX_PULL_PX / FLOW.OUTLET_RANGE), realTime: 0 }, mate);
     return true;
-  }
-
-  /** The teammate a tap on the field picks, if it's near one. */
-  teammateAt(p: Vec): Player | null {
-    const mate = this.nearest(this.attackers(), p);
-    return mate && dist(mate.pos, p) <= FLOW.TAP_YD ? mate : null;
   }
 
   private startPossession(side: 'OFFENSE' | 'DEFENSE'): void {
@@ -870,7 +864,7 @@ export class Match {
     const c = this.carrier;
     if (!c || len(aim.pull) < PASS.MIN_PULL_PX) return null;
     const pull01 = passPull01(aim.pull);
-    const target = clampToField(passAimPoint(c.pos, aim.pull), 0.5);
+    const target = clampToField(passAimPoint(c.pos, aim.pull, c.role === 'KEEPER' ? FLOW.OUTLET_RANGE : PASS.MAX_THROW_YD), 0.5);
     const speed = passSpeed(pull01, c.ratings.accuracy);
     const receiver = pickReceiver(this.teammatesOf(c), target, dist(c.pos, target) / speed);
     return receiver ? { target, receiver, speed, pull01 } : null;
@@ -1206,7 +1200,7 @@ export class Match {
       } else if (this.state === 'LIVE' && hub?.role === 'KEEPER') {
         // Breaking out for the goalie's throw, each in their own lane.
         const lane = [...this.attackers()].sort((a, b) => a.pos.x - b.pos.x).indexOf(att);
-        target = { x: FLOW.OUTLET_LANES[lane], y: hub.pos.y - FLOW.OUTLET_AHEAD - (lane === 1 ? 6 : 0) };
+        target = { x: FLOW.OUTLET_LANES[lane], y: hub.pos.y - FLOW.OUTLET_AHEAD - (lane === 1 ? FLOW.OUTLET_DEEP : 0) };
       } else if (this.state === 'LIVE' && hub && hub.role === 'ATT') {
         const brain = this.brains.get(att.id);
         const others = this.attackers().filter((p) => p !== att && p !== hub);
