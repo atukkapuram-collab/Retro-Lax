@@ -59,7 +59,7 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 - When you beat your defender, the nearest bot slides over about half a second late and swaps men with them
 - Shoot in that window, or pass to the teammate the slide left open. They call for the ball with a "!"
 
-**Later:** a style for each defender, body checks (with playable defense), and changing plays.
+**Later:** a style for each defender, body checks by Team B, and changing plays.
 
 **When the other team has the ball** (until step 3)
 - A simulated attack shown as 3 or 4 quick actions, then the result: they score, miss, get saved or lose it, and you get the ball back
@@ -87,6 +87,7 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 | Poke check (on defense) | Tap the right side | Click or E |
 | Body up (on defense) | Hold the right side | Hold click or Space |
 | Lunge (on defense) | Swipe the right side | Drag or Shift |
+| Body check (on defense) | Swipe at the ball carrier | Drag at them, or Shift while pushing at them |
 | Save | Swipe toward the ball | Drag, or Space while pushing that way |
 
 Moving, passing and shooting stay the same. Dodging and the defense controls are confirmed.

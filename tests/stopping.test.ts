@@ -6,7 +6,7 @@ import { CLOCK, STOP } from '../src/data/balance';
 import { diveSaveChance, diveTarget } from '../src/match/ai/goalie';
 import { Controls } from '../src/match/controls';
 import { Match } from '../src/match/match';
-import { playGame, playStand, REGULAR, STOP_IDLE, STOP_LEANER, STOP_NEW, STOP_REGULAR, STOP_SPAMMER, type Stopper } from './bots';
+import { playGame, playStand, REGULAR, STOP_HITTER, STOP_IDLE, STOP_LEANER, STOP_NEW, STOP_REGULAR, STOP_SPAMMER, type Stopper } from './bots';
 
 const DT = 1 / 60;
 function run(m: Match, seconds: number, until?: () => boolean): void {
@@ -121,6 +121,66 @@ describe('playing defense', () => {
     m.lunge({ x: 1, y: 0 });
     m.step(DT, DT);
     expect(m.attack?.burst).toBeNull();
+  });
+});
+
+describe('body checks', () => {
+  /** Swipes straight at the carrier; `cue` = while they plant for a dodge. */
+  const hit = (seed: number, cue: boolean, behind = false): Match => {
+    const m = stand(seed);
+    faceUp(m);
+    m.carrier!.facing = { x: 0, y: behind ? 1 : -1 };
+    m.attack!.patience = 9;
+    if (cue) m.attack!.tell = { time: 0.3, dir: { x: 1, y: 0 } };
+    expect(m.lunge({ x: 0.3, y: 1 })).toBe(true); // a sloppy swipe still counts
+    expect(m.stopping.hit).toBe(true);
+    m.step(DT, DT);
+    return m;
+  };
+  const downed = (m: Match): boolean => m.attackers().some((p) => p.stun > 0);
+
+  it('knock them down, often with the ball loose, best on a tell', () => {
+    let any = 0;
+    let cued = 0;
+    let loose = 0;
+    for (let s = 1; s <= 200; s++) {
+      if (downed(hit(s, false))) any++;
+      const m = hit(s, true);
+      if (!downed(m)) continue;
+      cued++;
+      if (m.ball.state === 'LOOSE') loose++;
+    }
+    expect(any).toBeGreaterThan(20);
+    expect(cued).toBeGreaterThan(any * 1.5);
+    expect(loose / cued).toBeGreaterThan(0.4);
+    expect(loose).toBeLessThan(cued);
+  });
+
+  it('a carrier who held on stays down, then gets going again', () => {
+    for (let s = 1; ; s++) {
+      const m = hit(s, true);
+      if (!downed(m) || m.ball.state !== 'HELD') continue;
+      run(m, 0.4);
+      expect(dist(m.carrier!.vel, { x: 0, y: 0 })).toBeLessThan(0.1);
+      run(m, 1.2);
+      expect(m.carrier?.stun ?? 0).toBe(0);
+      break;
+    }
+  });
+
+  it('do nothing from behind, and a miss costs more than a missed poke', () => {
+    for (let s = 1; s <= 40; s++) {
+      const m = hit(s, true, true);
+      expect(downed(m)).toBe(false);
+      expect(m.stopping.recover).toBeGreaterThan(STOP.POKE_RECOVER);
+    }
+  });
+
+  it('swiping anywhere else is still a lunge', () => {
+    const m = stand();
+    faceUp(m);
+    m.lunge({ x: 1, y: 0 });
+    expect(m.stopping.hit).toBe(false);
   });
 });
 
@@ -282,6 +342,7 @@ describe('how hard it is', () => {
     expect(beginner).toBeLessThan(0.55);
     expect(allowed(STOP_SPAMMER)).toBeGreaterThan(regular + 0.05);
     expect(allowed(STOP_LEANER)).toBeGreaterThan(regular + 0.05);
+    expect(allowed(STOP_HITTER)).toBeGreaterThan(regular + 0.05);
     expect(allowed(STOP_IDLE)).toBeGreaterThan(0.5);
   }, 30000);
 

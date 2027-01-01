@@ -94,6 +94,17 @@ export const STOP = {
   LUNGE_PICK: 0.85, // chance to pick off a pass in that reach
   LUNGE_STRIP: 0.15, // chance to knock it loose when you cut off a dodge
   LUNGE_BLOCK: 0.9, // chance to block a shot you're in the way of
+  // Swipe into the ball carrier: a body check.
+  HIT_RANGE: 4.2, // they must be this close when you swipe
+  HIT_COS: 0.8, // and this squarely where you swiped (1 = exactly)
+  HIT_CONTACT: 2.3,
+  HIT_LEGAL_COS: -0.4, // only from the front or side: below this, you're behind them and it does nothing
+  HIT_LAND: 0.35, // chance it connects when they see it coming
+  HIT_LAND_CUE: 0.75, // same, while they plant for a dodge or wind up a shot
+  HIT_JAR: 0.6, // of hits that connect, how often the ball pops loose
+  HIT_STUMBLE: 0.9, // seconds they're knocked off their feet
+  HIT_MISS_RECOVER: 1.1, // you, after missing one: longer than any other miss
+  HIT_LAND_RECOVER: 0.25,
   ASSIST_SPEED: 0.62, // with your thumb off the stick, your defender stays in front at this pace
   SWITCH_LEAD: 1.5, // on a loose ball, you switch to a teammate only if they're this much closer
   // Goalie. Real seconds, since the shot plays in slow motion.

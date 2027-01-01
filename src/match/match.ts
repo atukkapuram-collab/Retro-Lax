@@ -16,7 +16,7 @@ import { ATTACK, BALL, CHECK, CLEAR_SPOTS, CLOCK, CPU_ATTACK, DEFENDER, DIFFICUL
 import { PALETTE } from '../data/palette';
 import { mirror } from '../core/camera';
 import { Rng } from '../core/rng';
-import { add, clamp, dist, len, limit, norm, rotate, scale, sub, vec, type Vec, type Vec3 } from '../core/vec';
+import { add, clamp, dist, dot, len, limit, norm, rotate, scale, sub, vec, type Vec, type Vec3 } from '../core/vec';
 import { createBall, createPlayers, type Ball, type FacePoint, type Player, type ShotType, type Team } from './entities';
 import { GOAL_CENTER, GOAL_LINE_Y, MIDFIELD_Y, RESTRAINING_Y, aroundCrease, clampToField, distToGoal, inShootingRange, isInField, pushOutOfCrease } from './field';
 import { createFaceoff, stepFaceoff, tapFaceoff, type Faceoff } from './faceoff';
@@ -238,7 +238,7 @@ export class Match {
   /** Who the last slide left open. */
   leftOpenId: string | null = null;
   /** Your moves on defense. `body` is held; the rest are seconds left. */
-  stopping = { body: false, lunge: 0, dir: vec(), recover: 0, cooldown: 0 };
+  stopping = { body: false, lunge: 0, hit: false, dir: vec(), recover: 0, cooldown: 0 };
   /** Team B's ball carrier's thinking. */
   attack: AttackBrain | null = null;
   /** Real seconds since the match was created. */
@@ -401,7 +401,7 @@ export class Match {
     this.side = side;
     this.players = createPlayers(side === 'OFFENSE' ? PROTOTYPE.PLAYERS : DEFENSE_LINEUP, () => this.rng.range(-j, j));
     if (side === 'DEFENSE') for (const p of this.players) p.facing = p.role === 'ATT' ? { x: 0, y: -1 } : { x: 0, y: 1 };
-    this.stopping = { body: false, lunge: 0, dir: vec(), recover: 0, cooldown: 0 };
+    this.stopping = { body: false, lunge: 0, hit: false, dir: vec(), recover: 0, cooldown: 0 };
     this.attack = side === 'DEFENSE' ? createAttackBrain(this.rng) : null;
     this.ball = createBall();
     const starterId = PROTOTYPE.PLAYERS.find((p) => p.hasBall)?.id;
@@ -620,11 +620,52 @@ export class Match {
     this.stopping.body = on && this.canDefend() && !this.saving;
   }
 
-  /** Swipe: a burst that way with the stick out. */
+  /**
+   * Swipe: a burst that way with the stick out. Right at the ball carrier it's a body check,
+   * unless they're already dodging: then you're cutting them off.
+   */
   lunge(dir: Vec): boolean {
-    if (!this.canMakeMove() || len(dir) === 0) return false;
-    this.stopping = { body: false, lunge: STOP.LUNGE_TIME, dir: norm(dir), recover: 0, cooldown: 0 };
+    const d = this.canMakeMove();
+    if (!d || len(dir) === 0) return false;
+    const c = this.carrier;
+    const to = c ? sub(c.pos, d.pos) : vec();
+    const hit = !!c && !this.attack?.burst && len(to) <= STOP.HIT_RANGE && dot(norm(dir), norm(to)) >= STOP.HIT_COS;
+    this.stopping = { body: false, lunge: STOP.LUNGE_TIME, hit, dir: norm(hit ? to : dir), recover: 0, cooldown: 0 };
     return true;
+  }
+
+  /** A body check arriving: they go down and often lose the ball, or they see it coming and you're out of the play. */
+  private bodyCheck(d: Player, c: Player): void {
+    const g = this.stopping;
+    const a = this.attack;
+    const into = norm(sub(c.pos, d.pos));
+    const legal = dot(c.facing, scale(into, -1)) >= STOP.HIT_LEGAL_COS;
+    const cue = a?.tell || a?.windup != null;
+    g.lunge = 0;
+    g.hit = false;
+    if (!legal || !this.rng.chance(cue ? STOP.HIT_LAND_CUE : STOP.HIT_LAND)) {
+      this.missHit();
+      return;
+    }
+    g.recover = STOP.HIT_LAND_RECOVER;
+    if (a) {
+      a.tell = null;
+      a.burst = null;
+      a.windup = null;
+    }
+    if (this.rng.chance(STOP.HIT_JAR)) this.strip(d, c);
+    c.stun = STOP.HIT_STUMBLE;
+    c.vel = scale(into, STOP.BODY_PUSH * 2);
+    this.slowmo = DODGE.SLOWMO_TIME;
+    this.pop('BIG HIT!', 'bad', true);
+  }
+
+  private missHit(): void {
+    const g = this.stopping;
+    g.hit = false;
+    g.recover = STOP.HIT_MISS_RECOVER;
+    this.pop('MISSED!', 'good', false);
+    g.cooldown = STOP.HIT_MISS_RECOVER + STOP.LUNGE_COOLDOWN;
   }
 
   /** Swipe while a shot is coming: `dir` is on the goal face, x right and y up. One try per shot. */
@@ -653,7 +694,7 @@ export class Match {
     }
     if (!next || next.id === this.controlledId) return;
     this.controlledId = next.id;
-    this.stopping = { ...this.stopping, lunge: 0, recover: 0, cooldown: 0 };
+    this.stopping = { ...this.stopping, lunge: 0, hit: false, recover: 0, cooldown: 0 };
   }
 
   private updateDefense(dt: number): void {
@@ -662,7 +703,8 @@ export class Match {
     g.lunge = Math.max(0, g.lunge - dt);
     g.recover = Math.max(0, g.recover - dt);
     g.cooldown = Math.max(0, g.cooldown - dt);
-    if (wasLunging && g.lunge === 0) {
+    if (wasLunging && g.lunge === 0 && g.hit) this.missHit();
+    else if (wasLunging && g.lunge === 0) {
       g.recover = STOP.LUNGE_RECOVER;
       g.cooldown = STOP.LUNGE_RECOVER + STOP.LUNGE_COOLDOWN;
     }
@@ -674,6 +716,14 @@ export class Match {
     const c = this.carrier;
     if (!d || !c || !this.attack || c.role !== 'ATT') return;
 
+    if (c.stun > 0) {
+      c.desiredVel = vec(); // on the ground, if they held on to it
+      return;
+    }
+    if (g.hit && g.lunge > 0 && dist(d.pos, c.pos) <= STOP.HIT_CONTACT) {
+      this.bodyCheck(d, c);
+      return;
+    }
     const bodied = this.bodying();
     const plan = stepAttack(this.attack, {
       carrier: c,

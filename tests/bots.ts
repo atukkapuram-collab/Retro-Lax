@@ -51,6 +51,9 @@ export interface Stopper {
   spam: number;
   /** Holds the body check whenever close. */
   leans: boolean;
+  /** Body checks for no reason this often per second while close, and the share of answers that are body checks. */
+  hits?: number;
+  hitShare?: number;
   /** Real seconds to swipe at a shot, and how far off the angle is (radians). Null = no save attempt. */
   save: number | null;
   saveError: number;
@@ -60,6 +63,8 @@ export const STOP_NEW: Stopper = { lag: 0.4, reads: 0.25, reaction: 0.3, spam: 0
 export const STOP_REGULAR: Stopper = { lag: 0.25, reads: 0.6, reaction: 0.24, spam: 0.1, leans: false, save: 0.5, saveError: 0.35 };
 export const STOP_SHARP: Stopper = { lag: 0.18, reads: 0.85, reaction: 0.2, spam: 0, leans: false, save: 0.42, saveError: 0.2 };
 export const STOP_SPAMMER: Stopper = { ...STOP_NEW, spam: 30, reads: 0 };
+export const STOP_HITTER: Stopper = { ...STOP_NEW, reads: 0, spam: 0, hits: 30 };
+export const STOP_TIMED_HITTER: Stopper = { ...STOP_REGULAR, hitShare: 1 };
 export const STOP_LEANER: Stopper = { ...STOP_NEW, leans: true, reads: 0, spam: 0 };
 
 export function createStopper(k: Stopper, rng: Rng): (m: Match) => void {
@@ -96,9 +101,11 @@ export function createStopper(k: Stopper, rng: Rng): (m: Match) => void {
     seen = cue;
     m.setBody(k.leans && close);
     if (answer >= 0 && (answer -= 1 / 60) < 0) {
-      if (m.attack?.tell && rng.chance(0.5)) m.lunge(m.attack.tell.dir);
+      if (rng.chance(k.hitShare ?? 0)) m.lunge(sub(c.pos, me.pos));
+      else if (m.attack?.tell && rng.chance(0.5)) m.lunge(m.attack.tell.dir);
       else m.poke();
-    } else if (close && rng.chance(k.spam / 60)) m.poke();
+    } else if (close && rng.chance((k.hits ?? 0) / 60)) m.lunge(sub(c.pos, me.pos));
+    else if (close && rng.chance(k.spam / 60)) m.poke();
   };
 }
 

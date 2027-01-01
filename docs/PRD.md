@@ -124,6 +124,7 @@ Team B attacks toward the left of the screen, with 14 s on the shot clock. You c
 | Tap | Poke check | Knocking the ball loose, best while they plant or wind up | A miss leaves you off balance |
 | Hold | Body up | Slowing them and pushing them wide | A roll dodge, if you don't let go |
 | Swipe | Lunge | Cutting off a dodge, picking off a pass, blocking a shot | Going too early |
+| Swipe at the ball carrier | Body check | Knocking them down, and often the ball loose. Best while they plant or wind up | A miss takes you out of the play longer than anything else. From behind it does nothing |
 
 - Team B's dodges and shots have a visible tell (a flashing ring and "!").
 - If you get beaten, a teammate slides over late and you switch to them.
