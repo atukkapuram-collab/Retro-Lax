@@ -2,12 +2,13 @@
  * Team B's shots, seen through your goalie's eyes: you stand on the goal line looking out at the shooter.
  * The goal face is stored from the shooter's side, so left and right flip here (controls.ts flips the drag to match).
  */
-import { DISPLAY, FIELD, GOALIE_VIEW as GV, STOP } from '../data/balance';
+import { DISPLAY, FIELD, GOALIE_VIEW as GV, INPUT, STOP } from '../data/balance';
 import { PALETTE } from '../data/palette';
 import type { Renderer } from '../core/renderer';
 import { clamp, lerp, type Vec } from '../core/vec';
 import type { FacePoint, Player, ShotFlight } from '../match/entities';
 import { GOAL_CENTER, GOAL_HALF_WIDTH, GOAL_LINE_Y } from '../match/field';
+import { landingRing } from '../match/ai/goalie';
 import type { Match, ShotResult } from '../match/match';
 import { shotPathPoint } from '../match/shooting';
 import { drawText } from './pixelFont';
@@ -34,7 +35,7 @@ function project(x: number, y: number, z: number): Vec & { k: number } {
   return { x: W / 2 - (x - GOAL_CENTER.x) * GV.PX_PER_YD_X * k, y: HORIZON + (GV.EYE_Z - z) * GV.PX_PER_YD_Y * k, k };
 }
 
-export function drawGoalieView(r: Renderer, m: Match, shot: ShotFlight | null, result: ShotResult | null, time: number): void {
+export function drawGoalieView(r: Renderer, m: Match, shot: ShotFlight | null, result: ShotResult | null, time: number, mouse: boolean): void {
   drawBackdrop(r);
   const field = m.players.filter((p) => (p.role === 'ATT' || p.role === 'DEF') && p.pos.y > GOAL_LINE_Y + 1).sort((a, b) => b.pos.y - a.pos.y);
   const waiting = !!shot && shot.hold > 0;
@@ -56,15 +57,9 @@ export function drawGoalieView(r: Renderer, m: Match, shot: ShotFlight | null, r
     }
     drawStick(r, shot.goalieFace);
   } else if (shot) {
-    if (!shot.stick) drawText(r.ctx, 'HOLD AND DRAG', W / 2, BAR_Y + 7, PALETTE.HIGHLIGHT, { scale: 2, align: 'center' });
+    if (!shot.stick) drawText(r.ctx, mouse ? 'HOLD AND DRAG' : 'SLIDE YOUR THUMB', W / 2, BAR_Y + 7, PALETTE.HIGHLIGHT, { scale: 2, align: 'center' });
+    drawRing(r, shot);
     drawIncoming(r, shot);
-    if (shot.stick) {
-      // Where your thumb has sent it; the stick catches up as fast as it can.
-      const to = faceToView(shot.stick);
-      const hw = STOP.NET_HALF_W * GV.PX_PER_YD_X;
-      const hh = STOP.NET_HALF_H * GV.PX_PER_YD_Y;
-      r.strokeRect(to.x - hw, to.y - hh, hw * 2, hh * 2, PALETTE.JOYSTICK);
-    }
     drawStick(r, shot.goalieFace);
   } else if (result) drawResult(r, result, time);
 }
@@ -139,6 +134,33 @@ function ballAt(r: Renderer, p: Vec, radius: number): void {
 /** Kept on screen, so you can see which side a wide shot missed on. */
 function keepInView(p: Vec): Vec {
   return { x: clamp(p.x, 8, W - 8), y: clamp(p.y, SCOREBOARD_H + 8, H - 8) };
+}
+
+/** Closes in on where the ball will land: somewhere inside it all along, exactly there at the end. */
+function drawRing(r: Renderer, s: ShotFlight): void {
+  const ring = landingRing(s.final, s.blur, s.elapsed / s.path.duration);
+  const yd = ring.radius;
+  const at = faceToView(ring.at);
+  r.ctx.globalAlpha = clamp(s.elapsed / s.path.duration / 0.6, 0.15, 1); // faint while it's still a rough guess
+  for (const [grow, color] of [[2, PALETTE.BOARD], [1, PALETTE.HIGHLIGHT], [0, PALETTE.HIGHLIGHT]] as const) {
+    r.strokeEllipse(at.x, at.y, yd * GV.PX_PER_YD_X + grow, yd * GV.PX_PER_YD_Y + grow, color);
+  }
+  r.ctx.globalAlpha = 1;
+}
+
+/** A little goal around your thumb: where the thumb is in it is where the net is in the real one. */
+export function drawSavePad(r: Renderer, thumb: Vec, net: FacePoint): void {
+  const w = INPUT.SAVE_PX_PER_U * 2;
+  const h = INPUT.SAVE_PX_PER_H;
+  const x = thumb.x + net.u * INPUT.SAVE_PX_PER_U - w / 2;
+  const y = thumb.y - (1 - net.h) * h;
+  // Just an outline, so the ball is never hidden behind it.
+  r.rect(x - 1, y - 1, w + 2, 1, PALETTE.PAD);
+  r.rect(x - 1, y, 1, h, PALETTE.PAD);
+  r.rect(x + w, y, 1, h, PALETTE.PAD);
+  const nw = (STOP.NET_HALF_W / GOAL_HALF_WIDTH) * INPUT.SAVE_PX_PER_U;
+  const nh = (STOP.NET_HALF_H / FIELD.GOAL_HEIGHT) * h;
+  r.strokeRect(thumb.x - nw, thumb.y - nh, nw * 2, nh * 2, PALETTE.HIGHLIGHT);
 }
 
 function drawIncoming(r: Renderer, s: ShotFlight): void {

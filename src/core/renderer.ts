@@ -101,6 +101,15 @@ export class Renderer {
     ctx.setLineDash([]);
   }
 
+  strokeEllipse(x: number, y: number, rx: number, ry: number, color: string): void {
+    const ctx = this.ctx;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(x) + 0.5, Math.round(y) + 0.5, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
   line(x1: number, y1: number, x2: number, y2: number, color: string, dash: number[] = []): void {
     const ctx = this.ctx;
     ctx.strokeStyle = color;

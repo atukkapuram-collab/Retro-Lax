@@ -102,6 +102,11 @@ export class Controls {
   /** True once the player has done anything (hides hints sooner). */
   interacted = false;
 
+  /** The thumb moving the goalie's stick, if one is down. */
+  get saveThumb(): Vec | null {
+    return this.stop ? this.stop.cur : (this.move?.cur ?? null);
+  }
+
   /** A press that hasn't slid yet: it may still become a shot. */
   get undecided(): boolean {
     return this.pass !== null && !this.pass.slid;
@@ -150,8 +155,7 @@ export class Controls {
     m.setShotAim(a.u, a.h);
   }
 
-  /** `toWorld` = screen → field, for tapping players. */
-  update(input: Input, m: Match, paused: boolean, toWorld?: (p: Vec) => Vec): ControlActions {
+  update(input: Input, m: Match, paused: boolean): ControlActions {
     const actions: ControlActions = { togglePause: false, toggleDebug: false, reset: false, toggleDefense: false };
 
     // The ball changed hands: a press from before doesn't carry over.
@@ -199,13 +203,7 @@ export class Controls {
         // the joystick, ready to run.
         if (m.tapsThrough) m.tapThrough();
         else if (m.playTime < CPU_ATTACK.TAP_GUARD && kind !== 'MOVE') continue;
-        // Your goalie has it: tap a teammate anywhere on screen to throw to them.
-        const mate = m.throwingOut && toWorld && m.playTime >= CPU_ATTACK.TAP_GUARD ? m.teammateAt(toWorld(t.start)) : null;
-        if (mate) {
-          m.throwOut(mate);
-          continue;
-        }
-        if (m.canDefend() && !this.stop && (kind !== 'MOVE' || m.saving)) {
+        if (m.canDefend() && (m.saving || (!this.stop && kind !== 'MOVE'))) {
           if (t.button === 0) this.stop = { id: t.id, start: { ...t.start }, cur: { ...t.start }, time: m.realTime };
         } else if (kind === 'PASS' && !this.pass && !this.shot && !this.spaceAiming) {
           // Measured from the press itself: a fast flick may already have moved on by now.
@@ -216,12 +214,14 @@ export class Controls {
           this.move = { id: t.id, origin: { ...t.pos }, cur: { ...t.pos } };
         }
       } else if (ev.type === 'move') {
-        // A thumb still down from a lunge, or from before the possession got going, takes over the goalie's stick.
-        if (m.saving && !this.stop && t.button === 0 && t.id !== this.move?.id) {
+        // Any thumb that's already down takes over the goalie's stick, the one that was steering too.
+        if (m.saving && !this.stop && t.button === 0) {
           this.stop = { id: t.id, start: { ...t.pos }, cur: { ...t.pos }, time: m.realTime };
         }
-        if (this.stop && t.id === this.stop.id) this.slideStop(m, this.stop, t.pos);
-        else if (this.pass && t.id === this.pass.id) this.slidePass(m, this.pass, t.pos);
+        if (this.stop && t.id === this.stop.id) {
+          this.slideStop(m, this.stop, t.pos);
+          if (this.move && t.id === this.move.id) this.move = { ...this.move, origin: { ...t.pos }, cur: { ...t.pos } }; // steers from here afterwards
+        } else if (this.pass && t.id === this.pass.id) this.slidePass(m, this.pass, t.pos);
         else if (this.shot && t.id === this.shot.id) this.aimShot(m, this.shot, t.pos);
         else if (this.move && t.id === this.move.id) {
           this.move.cur = { ...t.pos };
@@ -237,6 +237,7 @@ export class Controls {
           if (this.stop && !m.saving && !m.stopping.body && m.realTime - g.time < INPUT.TAP_TIME) m.poke();
           m.setBody(false);
           this.stop = null;
+          if (this.move && t.id === this.move.id) this.move = null;
         } else if (this.pass && t.id === this.pass.id) {
           this.slidePass(m, this.pass, t.pos);
           const tap = !this.pass.slid && m.aim?.kind === 'PASS' && m.aim.realTime < INPUT.TAP_TIME;

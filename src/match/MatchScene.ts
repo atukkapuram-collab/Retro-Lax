@@ -48,7 +48,7 @@ export class MatchScene implements Scene {
   }
 
   update(dt: number): void {
-    const a = this.controls.update(this.input, this.match, this.paused, (p) => this.camera.toWorld(p));
+    const a = this.controls.update(this.input, this.match, this.paused);
     if (a.toggleDebug) this.debug = !this.debug;
     if (a.togglePause) {
       this.paused = !this.paused;
@@ -92,6 +92,7 @@ export class MatchScene implements Scene {
       paused: this.paused,
       joystick: this.controls.move ? { origin: this.controls.move.origin, cur: this.controls.move.cur } : null,
       passSlide: this.controls.pass,
+      saveThumb: touch ? this.controls.saveThumb : null,
       hints: this.match.flipped
         ? this.defenseHintTime > 0 ? (touch ? TOUCH_DEFENSE_HINTS : MOUSE_DEFENSE_HINTS) : null
         : this.hintTime > 0 ? (touch ? TOUCH_HINTS : MOUSE_HINTS) : null,

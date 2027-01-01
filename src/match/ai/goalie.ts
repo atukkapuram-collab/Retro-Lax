@@ -40,6 +40,13 @@ export function stepStick(face: FacePoint, target: FacePoint, dist: number): Fac
   return { u: lerp(face.u, target.u, k), h: lerp(face.h, target.h, k) };
 }
 
+/** The ring that shows where a shot is headed, `t` = 0..1 of the way in. The landing spot is always inside it. */
+export function landingRing(final: FacePoint, blur: Vec, t: number): { at: FacePoint; radius: number } {
+  const radius = lerp(STOP.RING_START, STOP.RING_END, clamp01(t));
+  const off = (radius - STOP.RING_END) * 0.9;
+  return { at: { u: final.u + (blur.x * off) / GOAL_HALF_WIDTH, h: final.h + (blur.y * off) / FIELD.GOAL_HEIGHT }, radius };
+}
+
 /** Whether your net stops it: nearly always when the ball is inside, sometimes off the rim. */
 export function stickSaveChance(net: FacePoint, shot: FacePoint): number {
   const off = Math.max(

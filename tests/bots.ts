@@ -1,6 +1,8 @@
 /** Simulated players of different skill, for checking how hard the defense is. */
 import { Rng } from '../src/core/rng';
 import { add, dist, norm, scale, sub, type Vec } from '../src/core/vec';
+import { STOP } from '../src/data/balance';
+import { landingRing } from '../src/match/ai/goalie';
 import { containTarget } from '../src/match/ai/checks';
 import { distToGoal } from '../src/match/field';
 import { Match } from '../src/match/match';
@@ -54,14 +56,14 @@ export interface Stopper {
   /** Body checks for no reason this often per second while close, and the share of answers that are body checks. */
   hits?: number;
   hitShare?: number;
-  /** Real seconds to start moving the stick, and how far off the first read is (yards). They correct it a beat later. Null = no save attempt. */
+  /** How many real seconds behind the landing ring they are, and how unsteady their thumb is (yards). Null = no save attempt. */
   save: number | null;
   saveError: number;
 }
 export const STOP_IDLE: Stopper = { lag: null, reads: 0, reaction: 1, spam: 0, leans: false, save: null, saveError: 0 };
-export const STOP_NEW: Stopper = { lag: 0.4, reads: 0.25, reaction: 0.3, spam: 0.5, leans: false, save: 0.65, saveError: 0.55 };
-export const STOP_REGULAR: Stopper = { lag: 0.25, reads: 0.6, reaction: 0.24, spam: 0.1, leans: false, save: 0.55, saveError: 0.45 };
-export const STOP_SHARP: Stopper = { lag: 0.18, reads: 0.85, reaction: 0.2, spam: 0, leans: false, save: 0.45, saveError: 0.3 };
+export const STOP_NEW: Stopper = { lag: 0.4, reads: 0.25, reaction: 0.3, spam: 0.5, leans: false, save: 0.6, saveError: 0.5 };
+export const STOP_REGULAR: Stopper = { lag: 0.25, reads: 0.6, reaction: 0.24, spam: 0.1, leans: false, save: 0.45, saveError: 0.35 };
+export const STOP_SHARP: Stopper = { lag: 0.18, reads: 0.85, reaction: 0.2, spam: 0, leans: false, save: 0.35, saveError: 0.2 };
 export const STOP_SPAMMER: Stopper = { ...STOP_NEW, spam: 30, reads: 0 };
 export const STOP_HITTER: Stopper = { ...STOP_NEW, reads: 0, spam: 0, hits: 30 };
 export const STOP_TIMED_HITTER: Stopper = { ...STOP_REGULAR, hitShare: 1 };
@@ -85,8 +87,10 @@ export function createStopper(k: Stopper, rng: Rng): (m: Match) => void {
       }
       shotSeen += 1 / 60;
       if (shotSeen < react) return;
-      const off = shotSeen < react + 0.25 ? 1 : 0.7; // a second look fixes some of the mistake
-      m.moveStick({ u: shot.final.u + miss.x * off, h: shot.final.h + (miss.y * off) / 2 });
+      // They follow the ring as it looked a moment ago, with an unsteady thumb that settles.
+      const ring = landingRing(shot.final, shot.blur, (shotSeen - react) / STOP.SAVE_TIME).at;
+      const off = shotSeen < react + 0.25 ? 1 : 0.6;
+      m.moveStick({ u: ring.u + miss.x * off, h: ring.h + (miss.y * off) / 2 });
       return;
     }
     shotSeen = 0;

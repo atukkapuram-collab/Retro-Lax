@@ -6,7 +6,7 @@ import { len, norm, scale, add, sub, type Vec } from '../core/vec';
 import type { FacePoint } from '../match/entities';
 import { passPull01 } from '../match/passing';
 import type { CpuOutcome, Match, ShotResult } from '../match/match';
-import { drawGoalieView } from './goalieView';
+import { drawGoalieView, drawSavePad } from './goalieView';
 import { faceToInset, INSET_FRAME_H, INSET_FRAME_W, INSET_PANEL, INSET_TOP } from './inset';
 import { drawGameScreen } from './gameScreens';
 import { drawText, textWidth } from './pixelFont';
@@ -22,6 +22,8 @@ export interface HudOptions {
   passSlide: { start: Vec; cur: Vec } | null;
   hints: string[] | null;
   /** Playing by touch rather than mouse: picks the wording of prompts. */
+  /** The thumb moving the goalie's stick. */
+  saveThumb: Vec | null;
   touch: boolean;
   /** Set while in range: shows the see-through goal to shoot at. */
   shootPrompt: string | null;
@@ -41,7 +43,8 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
 
   // Team B's shots are seen through your goalie's eyes instead of in the close-up.
   const against = m.saving || !!m.shotResult?.against;
-  if (against) drawGoalieView(r, m, m.ball.shot, m.shotResult, o.time);
+  if (against) drawGoalieView(r, m, m.ball.shot, m.shotResult, o.time, !o.touch);
+  if (m.stickTarget && o.saveThumb) drawSavePad(r, o.saveThumb, m.stickTarget);
 
   drawScoreboard(r, m);
 
@@ -61,7 +64,7 @@ export function drawHud(r: Renderer, m: Match, o: HudOptions): void {
   if (m.cpu) drawCpuAttack(r, m, o.touch);
   drawGameScreen(r, m, o.touch);
 
-  if (m.throwingOut) drawText(ctx, o.touch ? 'TAP A TEAMMATE' : 'CLICK A TEAMMATE', 8, SCOREBOARD_H + 7, PALETTE.HIGHLIGHT, { scale: 2 });
+  if (m.throwingOut && !m.aim) drawText(ctx, o.touch ? 'SLIDE BACK TO THROW' : 'DRAG BACK TO THROW', 8, SCOREBOARD_H + 7, PALETTE.HIGHLIGHT, { scale: 2 });
 
   // Joystick.
   if (o.joystick && !against) {

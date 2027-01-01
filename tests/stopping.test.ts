@@ -3,7 +3,8 @@ import type { Input, PointerEvt } from '../src/core/input';
 import { mirror } from '../src/core/camera';
 import { dist } from '../src/core/vec';
 import { CLOCK, GOALIE_VIEW, INPUT, STOP } from '../src/data/balance';
-import { stickSaveChance } from '../src/match/ai/goalie';
+import { landingRing, stickSaveChance } from '../src/match/ai/goalie';
+import { faceDistance } from '../src/match/shooting';
 import { faceToView } from '../src/ui/goalieView';
 import { Controls } from '../src/match/controls';
 import { Match } from '../src/match/match';
@@ -262,7 +263,7 @@ describe('saves', () => {
   });
 
   it('the stick can change direction mid-shot, but too late is too late', () => {
-    for (const [at, saved] of [[0.4, true], [0.85, false]] as const) {
+    for (const [at, saved] of [[0.4, true], [STOP.SAVE_TIME - 0.05, false]] as const) {
       let saves = 0;
       for (let s = 1; s <= 30; s++) {
         const m = shotAtYou(s * 50);
@@ -276,6 +277,18 @@ describe('saves', () => {
       if (saved) expect(saves).toBeGreaterThan(20);
       else expect(saves).toBeLessThan(12);
     }
+  });
+
+  it('the landing spot is always inside the ring, which closes in on it', () => {
+    const final = { u: 0.7, h: 0.8 };
+    let last = Infinity;
+    for (let t = 0; t <= 1; t += 0.1) {
+      const ring = landingRing(final, { x: -0.8, y: 0.6 }, t);
+      expect(faceDistance(ring.at, final)).toBeLessThan(ring.radius);
+      expect(ring.radius).toBeLessThan(last);
+      last = ring.radius;
+    }
+    expect(faceDistance(landingRing(final, { x: -0.8, y: 0.6 }, 1).at, final)).toBeCloseTo(0);
   });
 
   it('the net on screen is the area that saves', () => {
@@ -372,7 +385,7 @@ describe('touch on defense', () => {
 });
 
 describe('a thumb that was already down', () => {
-  it('moves the stick after a lunge used up its press, but the joystick thumb does not', () => {
+  it('moves the stick, whether it was lunging or steering, and a new press takes over', () => {
     const m = shotAtYou();
     const controls = new Controls();
     const queue: PointerEvt[] = [];
@@ -384,11 +397,14 @@ describe('a thumb that was already down', () => {
     };
     controls.move = { id: 7, origin: { x: 60, y: 120 }, cur: { x: 60, y: 120 } };
     move(7, 62);
-    move(7, 70);
-    expect(m.ball.shot!.stick).toBeNull();
+    move(7, 72);
+    expect(m.ball.shot!.stick!.u).toBeCloseTo(-10 / INPUT.SAVE_PX_PER_U);
+    expect(controls.saveThumb!.x).toBe(72);
+    queue.push({ type: 'down', track: { id: 1, kind: 'touch', button: 0, start: { x: 260, y: 120 }, pos: { x: 260, y: 120 }, startTime: 0 } });
+    controls.update(input, m, false);
     move(1, 250);
-    move(1, 260);
-    expect(m.ball.shot!.stick!.u).toBeLessThan(0);
+    expect(m.ball.shot!.stick!.u).toBeCloseTo(0);
+    expect(controls.saveThumb!.x).toBe(250);
   });
 });
 

@@ -88,8 +88,8 @@ Items marked *(proposed)* are suggested defaults that haven't been confirmed yet
 | Body up (on defense) | Hold the right side | Hold click or Space |
 | Lunge (on defense) | Swipe the right side | Drag or Shift |
 | Body check (on defense) | Swipe at the ball carrier | Drag at them, or Shift while pushing at them |
-| Goalie's throw after a save | Tap a teammate | Click a teammate, or Space for the most open one |
-| Save | Hold and drag to move the goalie's stick | Hold click and drag, or the movement keys |
+| Goalie's throw after a save | Slide back, like a pass | Drag back, or Space for the most open teammate |
+| Save | Slide either thumb, wherever it is, to move the goalie's net | Hold click and drag, or the movement keys |
 
 Moving, passing and shooting stay the same. Dodging and the defense controls are confirmed.
 
